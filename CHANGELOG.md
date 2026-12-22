@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0 - 2026-12-22
+
+- Branches: split a task into steps and tick them one by one. Progress is counted from them, and the app offers to close the task after the last one.
+- The time is saved and shown next to the date, for example "22 December, 1:44 PM". Dates saved by older versions stay as they are, without a made-up time.
+- The connector now asks agents to record real work without being told, to look for the task first, and to list its branches.
+- An agent cannot add a second open task with the same title, or close a task that still has open branches.
+- Tasks added by an agent show its name.
+- OpenCode: the setup example now has `"codemode": false`. Without it, newer versions hide the tools from the model.
+- Data files from 1.3 work as they are.
+
 ## 1.3.0 - 2026-12-22
 
 - "Done" is now either tested or not tested, in the app, the report and the connector. Tasks closed before this version stay undecided until you mark them.

@@ -32,7 +32,7 @@ from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import PureWindowsPath
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 PROGRAM_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else APP_DIR
 APP_ID = "zizo-hub"
@@ -65,7 +65,7 @@ TRUSTED = ("owner_direct", "voice_confirmed")
 
 LISTS = {"sections": "S", "types": "K"}                 # قوائم يعملها المستخدم، محفوظة في tasks.json
 TASK_LISTS = {"section": "sections", "type": "types"}
-TASK_ITEMS = {"entries": "E", "links": "L", "notes": "N"}
+TASK_ITEMS = {"steps": "B", "entries": "E", "links": "L", "notes": "N"}      # steps: فروع المهمة
 MAX_ITEMS = 2000                # بنود المهمة الواحدة، وأكبر هدف لمهمة تجميع
 
 PATH_GROUPS = ("projects", "tools_and_skills")
@@ -74,8 +74,8 @@ TREE_SKIP = {".git", "__pycache__", "node_modules", ".venv"}
 
 # سطر الوارد: - [ ] نص المهمة — 2026-01-31 09:00 `V-1a2b3c4d`   (التاريخ اختياري، والرقم يمنع التكرار)
 _INBOX_ID = re.compile(r"\b[A-Z]{1,8}-[0-9a-f]{8}\b")
-_INBOX_LINE = re.compile(r"^\s*- \[([ xX])\]\s+(.*?)(?:\s+—\s+(\d{4}-\d{2}-\d{2}) \d{2}:\d{2})?\s+`([A-Z]{1,8}-[0-9a-f]{8})`\s*$")
-_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_INBOX_LINE = re.compile(r"^\s*- \[([ xX])\]\s+(.*?)(?:\s+—\s+(\d{4}-\d{2}-\d{2} \d{2}:\d{2}))?\s+`([A-Z]{1,8}-[0-9a-f]{8})`\s*$")
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?")      # قبل 1.4 كان اليوم فقط، ويظل يُقرأ كما هو
 _LOCAL_PATH = re.compile(r"[A-Za-z]:[\\/]")          # لا مسارات نسبية ولا شبكة
 _WEB_LINK = re.compile(r"https?://[^\s/?#]\S*", re.I)
 _LINK_SECRET = re.compile(r"https?://[^\s/?#]*@", re.I)  # https://user:token@site
@@ -282,7 +282,7 @@ def data_dir(chosen=None):
 
 def _starter(root):
     def task(n, title):
-        return {"id": f"T-{n:02d}", "title": title, "status": "open", "priority": "medium", "evidence": "", "created_at": _today()}
+        return {"id": f"T-{n:02d}", "title": title, "status": "open", "priority": "medium", "evidence": "", "created_at": _now()}
     return {
         "paths.json": {**EMPTY["paths.json"], "projects": [{"id": "P-001", "name": "مجلد بيانات Zizo Hub", "path": root.replace("\\", "/"), "tags": []}]},
         "tasks.json": {"schema_version": 1, "tasks": [task(1, "علّم على الدايرة اللي جنب المهمة دي عشان تقفلها"),
@@ -363,9 +363,9 @@ def _set_status(task, status):
     if task.get("status") == status:
         return
     task["status"] = status
-    task["done_at"] = _today() if status == "done" else None
+    task["done_at"] = _now() if status == "done" else None
     if status == "open":
-        task["reopened_at"] = _today()
+        task["reopened_at"] = _now()
     if status == "done":
         task["tested"] = False           # القفل وحده لا يعني أنها اتجرّبت
     else:
@@ -386,10 +386,13 @@ def task_items(task, key, live=True):
 
 def task_progress(task):
     """يُحسب وقت العرض ولا يُحفظ، فلا يختلف أبداً عن عدد البنود."""
-    target = task.get("target_count")
-    if type(target) is not int or target < 1:
+    target, steps = task.get("target_count"), task_items(task, "steps")
+    if type(target) is int and target > 0:
+        done = len(task_items(task, "entries"))
+    elif steps:
+        target, done = len(steps), sum(bool(x.get("done_at")) for x in steps)
+    else:
         return None
-    done = len(task_items(task, "entries"))
     return {"done": done, "target": target, "percent": min(100, done * 100 // target)}
 
 
@@ -402,6 +405,8 @@ def _item_fields(key, value):
         return {"text": _text(value, "البند", 1000, required=False)}
     if key == "notes":
         return {"text": _text(value, "الملاحظة", 4000)}
+    if key == "steps":
+        return {"text": _text(value, "الفرع", 500)}
     if not isinstance(value, dict):
         raise HubError("الرابط: قيمة غير صحيحة")
     url = _text(value.get("url"), "الرابط", 2000)
@@ -450,6 +455,19 @@ def _mark_item(task, ref, removed):
         item.pop("removed_at", None)
 
 
+def _check_steps(task, ids, done):
+    if not isinstance(ids, list) or not ids:
+        raise HubError("حدّد أرقام الفروع")
+    steps = {x.get("id"): x for x in task_items(task, "steps")}
+    for i in ids:
+        if not isinstance(i, str) or i not in steps:
+            raise HubError(f"الفرع {i} مش موجود في {task.get('id')}. الموجود: {'، '.join(map(str, steps)) or 'لا شيء'}", 404)
+        if not done:
+            steps[i].pop("done_at", None)
+        elif not steps[i].get("done_at"):
+            steps[i]["done_at"] = _now()
+
+
 def _task_fields(doc, task, body, by):
     """الحقول الاختيارية، مشتركة بين الإضافة والتعديل. الفاضي منها لا يُكتب في الملف."""
     new = {}
@@ -470,13 +488,17 @@ def _task_fields(doc, task, body, by):
     for key in TASK_ITEMS:
         if "add_" + key in body:
             _add_items(task, key, body["add_" + key], by)
+    if "done_steps" in body:
+        _check_steps(task, body["done_steps"], True)
+    if "reopen_steps" in body:
+        _check_steps(task, body["reopen_steps"], False)
     if "remove_item" in body:
         _mark_item(task, body["remove_item"], True)
     if "restore_item" in body:
         _mark_item(task, body["restore_item"], False)
 
 
-ITEM_KEYS = {*("add_" + k for k in TASK_ITEMS), "remove_item", "restore_item"}
+ITEM_KEYS = {*("add_" + k for k in TASK_ITEMS), "done_steps", "reopen_steps", "remove_item", "restore_item"}
 
 
 def task_add(store, body):
@@ -485,10 +507,11 @@ def task_add(store, body):
 
     def fn(doc):
         tasks = _items(doc, "tasks", "tasks.json")
-        task = {"id": _next_id(tasks, "T", 2), "title": title, "status": "open", "priority": priority, "evidence": "", "created_at": _today()}
+        task = {"id": _next_id(tasks, "T", 2), "title": title, "status": "open", "priority": priority, "evidence": "", "created_at": _now(),
+                **({"created_by": store.by} if store.by else {})}
         _task_fields(doc, task, body, store.by)
         tasks.append(task)
-        doc["updated_at"] = _today()
+        doc["updated_at"] = _now()
         return [(task["id"], None, _copy(task))]
     diff = store.change("tasks.json", "task_add", fn)
     _sync_counts(store)
@@ -519,7 +542,7 @@ def task_update(store, body):
         _task_fields(doc, task, body, store.by)
         if task == before:
             return []
-        doc["updated_at"] = task["updated_at"] = _today()
+        doc["updated_at"] = task["updated_at"] = _now()
         return [(task["id"], before, _copy(task))]
     diff = store.change("tasks.json", "task_update", fn)
     _sync_counts(store)
@@ -540,7 +563,7 @@ def list_add(store, body):
     def fn(doc):
         doc.setdefault(key, [])
         items = user_list(doc, key)
-        item = {"id": _next_id(items, LISTS[key], 2), "name": _list_name(items, body), "created_at": _today()}
+        item = {"id": _next_id(items, LISTS[key], 2), "name": _list_name(items, body), "created_at": _now()}
         items.append(item)
         return [(item["id"], None, _copy(item))]
     return store.change("tasks.json", key + "_add", fn)[0][2]
@@ -598,14 +621,14 @@ def inbox_merge(store, body):
         for v in inbox_tasks(store, doc):
             if v["id"] in wanted:
                 task = {"id": _next_id(tasks, "T", 2), "title": v["text"][:500], "status": "done" if v["checked"] else "open", "priority": "medium",
-                        "evidence": v["text"] if len(v["text"]) > 500 else "", "inbox_id": v["id"], "created_at": v["date"] or _today()}
+                        "evidence": v["text"] if len(v["text"]) > 500 else "", "inbox_id": v["id"], "created_at": v["date"] or _now()}
                 if v["checked"]:
-                    task.update(done_at=_today(), tested=False)
+                    task.update(done_at=_now(), tested=False)
                 tasks.append(task)
                 diff.append((task["id"], None, _copy(task)))
         if not diff:
             raise HubError("المهمة دي متضافة قبل كده", 409)
-        doc["updated_at"] = _today()
+        doc["updated_at"] = _now()
         return diff
     store.change("tasks.json", "inbox_merge", fn)
     _sync_counts(store)
@@ -628,7 +651,7 @@ def note_status(n):
 def _approve(n, body):
     if n.get("source") not in TRUSTED and body.get("confirm_untrusted") is not True:
         raise HubError("الملاحظة دي مش من كلامك المباشر. راجعها وأكّد الاعتماد", 409)
-    n.update(status="approved", approved_at=_today(), approved_hash=_note_hash(n))
+    n.update(status="approved", approved_at=_now(), approved_hash=_note_hash(n))
 
 
 def _note_fields(body):
@@ -637,7 +660,7 @@ def _note_fields(body):
 
 
 def _new_note(notes, body):
-    note = {"id": _next_id(notes, "M", 3), **_note_fields(body), "status": "pending", "created_at": _today(),
+    note = {"id": _next_id(notes, "M", 3), **_note_fields(body), "status": "pending", "created_at": _now(),
             "approved_at": None, "archived_at": None, "replaced_by": None}
     if body.get("approve") is True:
         _approve(note, body)
@@ -671,7 +694,7 @@ def note_update(store, body):
     def fn(doc):
         note = _live_note(_items(doc, "notes", "memory_notes.json"), body)
         before = _copy(note)
-        note.update(_note_fields(body), updated_at=_today())
+        note.update(_note_fields(body), updated_at=_now())
         if body.get("approve") is True:
             _approve(note, body)
         else:
@@ -701,7 +724,7 @@ def note_archive(store, body):
             new["replaces"] = old["id"]
             old["replaced_by"] = new["id"]
             diff.append((new["id"], None, _copy(new)))
-        old.update(status="archived", archived_at=_today())
+        old.update(status="archived", archived_at=_now())
         return diff + [(old["id"], before, _copy(old))]
     store.change("memory_notes.json", "note_replace" if "text" in body else "note_archive", fn)
 
@@ -746,8 +769,8 @@ def _recipe_fields(body):
 def recipe_add(store, body):
     def fn(doc):
         items = _items(doc, "recipes", "recipes.json")
-        r = {"id": _next_id(items, "R", 3), **_recipe_fields(body), "last_verified": _today() if body.get("verified") is True else None,
-             "created_at": _today(), "archived_at": None}
+        r = {"id": _next_id(items, "R", 3), **_recipe_fields(body), "last_verified": _now() if body.get("verified") is True else None,
+             "created_at": _now(), "archived_at": None}
         items.append(r)
         return [(r["id"], None, _copy(r))]
     return store.change("recipes.json", "recipe_add", fn)[0][2]
@@ -786,7 +809,7 @@ def path_add(store, body):
         if same:
             raise HubError(f"المسار ده موجود قبل كده باسم «{same.get('name')}»" + (" في الأرشيف" if same.get("archived_at") else ""), 409)
         item = {"id": _next_id(known, "P", 3), "name": _text(body.get("name"), "الاسم", 200, required=False) or os.path.basename(path) or path,
-                "path": path.replace("\\", "/"), "tags": tags, "created_at": _today()}
+                "path": path.replace("\\", "/"), "tags": tags, "created_at": _now()}
         doc.setdefault("projects", [])
         _items(doc, "projects", "paths.json").append(item)
         return [(item["id"], None, _copy(item))]
@@ -798,7 +821,7 @@ def _path_archive(archived):
         def fn(doc):
             it = _pick(_all_paths(doc), body)
             before = _copy(it)
-            it["archived_at"] = _today() if archived else None
+            it["archived_at"] = _now() if archived else None
             return [(it["id"], before, _copy(it))]
         store.change("paths.json", "path_archive" if archived else "path_restore", fn)
     return run
@@ -808,14 +831,14 @@ ACTIONS = {
     "task/add": task_add, "task/update": task_update, "inbox/merge": inbox_merge,
     "list/add": list_add,
     "list/rename": _list_change("rename", lambda items, x, b: x.update(name=_list_name(items, b, x))),
-    "list/archive": _list_change("archive", lambda items, x, b: x.update(archived_at=_today())),
+    "list/archive": _list_change("archive", lambda items, x, b: x.update(archived_at=_now())),
     "list/restore": _list_change("restore", lambda items, x, b: x.pop("archived_at", None)),
     "note/add": note_add, "note/update": note_update, "note/approve": note_approve,
     "note/archive": note_archive, "note/restore": note_restore,
     "recipe/add": recipe_add,
-    "recipe/update": _recipe_change("recipe_update", lambda r, b: r.update(_recipe_fields(b), updated_at=_today())),
-    "recipe/verify": _recipe_change("recipe_verify", lambda r, b: r.update(last_verified=_today())),
-    "recipe/archive": _recipe_change("recipe_archive", lambda r, b: r.update(archived_at=_today())),
+    "recipe/update": _recipe_change("recipe_update", lambda r, b: r.update(_recipe_fields(b), updated_at=_now())),
+    "recipe/verify": _recipe_change("recipe_verify", lambda r, b: r.update(last_verified=_now())),
+    "recipe/archive": _recipe_change("recipe_archive", lambda r, b: r.update(archived_at=_now())),
     "recipe/restore": _recipe_change("recipe_restore", lambda r, b: r.update(archived_at=None)),
     "path/add": path_add, "path/archive": _path_archive(True), "path/restore": _path_archive(False),
 }

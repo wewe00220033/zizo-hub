@@ -9,7 +9,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app"))
@@ -17,6 +17,9 @@ import hub  # noqa: E402
 
 INBOX = ("# الوارد\n\n> شرح\n\n- [ ] أحجز موعد — 2026-01-10 08:00 `V-00000001`\n"
          "- [x] أكلم المورّد — الخميس — 2026-01-09 09:00 `V-00000002`\n- [ ] سطر بلا رقم\n- [ ] مهمة تالتة `V-00000003`\n")
+
+
+NOW = r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$"           # التواريخ الجديدة بالساعة من غير ثواني
 
 
 def _days_ago(n):
@@ -38,6 +41,11 @@ class Base(unittest.TestCase):
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
+
+    def fresh(self, stamp):
+        """تاريخ بالساعة، ومن دقيقة بالكتير."""
+        self.assertRegex(stamp, NOW)
+        self.assertLess(abs((datetime.now() - datetime.fromisoformat(stamp)).total_seconds()), 150)
 
     def file(self, name):
         return os.path.join(self.root, name)
@@ -92,9 +100,11 @@ class Tasks(Base):
     def test_add_and_update_keep_everything_else(self):
         s = self.ok("task/add", {"title": "  جديدة ", "priority": "high"})
         new = s["tasks"][-1]
-        self.assertEqual((new["id"], new["title"], new["status"], new["created_at"]), ("T-18", "جديدة", "open", date.today().isoformat()))
+        self.assertEqual((new["id"], new["title"], new["status"]), ("T-18", "جديدة", "open"))
+        self.fresh(new["created_at"])
         s = self.ok("task/update", {"id": "T-18", "rev": new["rev"], "status": "done", "evidence": "تم"})
-        self.assertEqual(s["tasks"][-1]["done_at"], date.today().isoformat())
+        self.fresh(s["tasks"][-1]["done_at"])
+        self.fresh(s["tasks"][-1]["updated_at"])
         doc = self.get_json("tasks.json")
         self.assertEqual(doc["custom"], {"n": 13})
         self.assertEqual(doc["tasks"][0]["extra"], {"k": 1})
@@ -279,6 +289,37 @@ class TaskItems(Base):
         self.fail("task/update", {"id": "T-17", "add_notes": ["جديدة"]}, 500)
         self.assertEqual(self.get_json("tasks.json")["tasks"][1]["notes"], ["كتبها حد باليد"])
 
+    def test_steps_give_the_progress_and_can_be_reopened(self):
+        t = self.add(add_steps=["أول", "تاني", "تالت"])
+        self.assertEqual(([x["id"] for x in t["steps"]], t["progress"]), (["B-1", "B-2", "B-3"], {"done": 0, "target": 3, "percent": 0}))
+        t = self.ok("task/update", {"id": t["id"], "done_steps": ["B-1", "B-3"]})["tasks"][-1]
+        self.assertEqual((t["progress"], t["status"]), ({"done": 2, "target": 3, "percent": 66}, "open"))
+        self.fresh(t["steps"][0]["done_at"])
+        self.assertIn("(2 من 3، 66%)", self.state()["report"]["text"])
+        t = self.ok("task/update", {"id": t["id"], "reopen_steps": ["B-1"], "done_steps": ["B-2"], "remove_item": {"list": "steps", "id": "B-3"}})["tasks"][-1]
+        self.assertEqual((t["progress"], len(t["steps"])), ({"done": 1, "target": 2, "percent": 50}, 3))
+        before = self.raw("tasks.json")
+        for body, code in (({"done_steps": ["B-9"]}, 404), ({"done_steps": ["B-1", "B-3"]}, 404), ({"done_steps": []}, 400), ({"done_steps": "B-1"}, 400), ({"reopen_steps": [["B-1"]]}, 404),
+                           ({"add_steps": [""]}, 400), ({"add_steps": ["أول"]}, 409)):
+            self.fail("task/update", {"id": t["id"], **body}, code)
+        self.assertEqual(self.raw("tasks.json"), before)
+        t = self.ok("task/update", {"id": t["id"], "target_count": 4, "rev": t["rev"]})["tasks"][-1]        # مهمة تجميع: النسبة من البنود
+        self.assertEqual(t["progress"], {"done": 0, "target": 4, "percent": 0})
+
+    def test_old_dates_without_an_hour_stay_as_they_are(self):
+        doc = self.get_json("tasks.json")
+        doc["tasks"] += [{"id": "T-20", "title": "قديمة", "status": "open", "created_at": _days_ago(9)},
+                         {"id": "T-21", "title": "بالساعة", "status": "open", "created_at": _days_ago(9) + " 23:59"},
+                         {"id": "T-22", "title": "خلصت", "status": "done", "created_at": _days_ago(9), "done_at": _days_ago(1)}]
+        self.put("tasks.json", doc)
+        before, s = self.raw("tasks.json"), self.state()
+        self.assertEqual([(t["created"], t["age"]) for t in s["tasks"][-3:-1]], [(_days_ago(9), 9), (_days_ago(9) + " 23:59", 9)])
+        self.assertEqual((s["report"]["tasks"]["stale"][-2:], "T-22" in s["report"]["tasks"]["recent_done"]), (["T-20", "T-21"], True))
+        self.assertEqual(self.raw("tasks.json"), before)
+        t = self.ok("task/update", {"id": "T-20", "rev": s["tasks"][-3]["rev"], "priority": "high"})["tasks"][-3]
+        self.assertEqual(t["created_at"], _days_ago(9))
+        self.fresh(t["updated_at"])
+
     def test_untouched_tasks_keep_their_exact_shape(self):
         before = self.get_json("tasks.json")["tasks"]
         self.add(target_count=3, add_entries=["x"])
@@ -375,7 +416,8 @@ class Inbox(Base):
         self.assertEqual([v["id"] for v in self.state()["inbox"]], ["V-00000002", "V-00000003"])      # الأولى ضمّها محرر
         s = self.ok("inbox/merge", {"ids": ["V-00000002", "V-00000003", "V-00000001"]})
         self.assertEqual([(t["title"], t["status"], t.get("inbox_id"), t["created"]) for t in s["tasks"][2:]],
-                         [("أكلم المورّد — الخميس", "done", "V-00000002", "2026-01-09"), ("مهمة تالتة", "open", "V-00000003", date.today().isoformat())])
+                         [("أكلم المورّد — الخميس", "done", "V-00000002", "2026-01-09 09:00"), ("مهمة تالتة", "open", "V-00000003", s["tasks"][-1]["created_at"])])
+        self.fresh(s["tasks"][-1]["created_at"])
         self.assertEqual(s["inbox"], [])
         self.fail("inbox/merge", {"ids": ["V-00000003"]}, 409)
         self.assertEqual(self.raw(hub.INBOX_FILE), before)
@@ -403,7 +445,7 @@ class PathList(Base):
         self.assertIn("موجود قبل كده", self.fail("path/add", {"path": folder.upper() + "\\"}, 409))
         self.assertEqual(self.req("POST", "/api/tree", {"id": "P-001"})[0], 200)
         old = self.ok("path/archive", {"id": "P-001", "rev": new["rev"]})["paths"]["projects"][-1]
-        self.assertEqual(old["archived_at"], date.today().isoformat())
+        self.fresh(old["archived_at"])
         self.assertEqual(self.req("POST", "/api/tree", {"id": "P-001"})[0], 403)      # المؤرشف لا يُفتح
         self.ok("path/restore", {"id": "P-001", "rev": old["rev"]})
         self.assertEqual(self.req("POST", "/api/tree", {"id": "P-001"})[0], 200)
@@ -426,7 +468,8 @@ class Memory(Base):
         n = self.note()
         self.assertEqual((n["state"], self.state()["memory_markdown"]), ("pending", ""))
         n = self.ok("note/approve", {"id": n["id"], "rev": n["rev"]})["notes"][0]
-        self.assertEqual((n["state"], n["approved_at"]), ("approved", date.today().isoformat()))
+        self.assertEqual(n["state"], "approved")
+        self.fresh(n["approved_at"])
         self.assertIn("- قرار (M-001)", self.state()["memory_markdown"])
 
     def test_untrusted_source_needs_explicit_confirmation(self):
@@ -460,7 +503,8 @@ class Memory(Base):
         n = self.note(approve=True)
         s = self.ok("note/archive", {"id": n["id"], "rev": n["rev"], "category": "decisions", "text": "الجديد", "source": "owner_direct", "approve": True})
         old, new = s["notes"]
-        self.assertEqual((old["state"], old["text"], old["replaced_by"], old["archived_at"]), ("archived", "قرار", "M-002", date.today().isoformat()))
+        self.assertEqual((old["state"], old["text"], old["replaced_by"]), ("archived", "قرار", "M-002"))
+        self.fresh(old["archived_at"])
         self.assertEqual((new["state"], new["replaces"]), ("approved", "M-001"))
         self.fail("note/approve", {"id": "M-001", "rev": old["rev"]}, 409)
         back = self.ok("note/restore", {"id": "M-001", "rev": old["rev"]})["notes"][0]
@@ -479,7 +523,7 @@ class Recipes(Base):
         r = self.ok("recipe/add", {"title": "نشر", "category": "", "steps": ["أ", " ", "ب"]})["recipes"][0]
         self.assertEqual((r["id"], r["category"], r["steps"], r["last_verified"]), ("R-001", "عام", ["أ", "ب"], None))
         r = self.ok("recipe/verify", {"id": r["id"], "rev": r["rev"]})["recipes"][0]
-        self.assertEqual(r["last_verified"], date.today().isoformat())
+        self.fresh(r["last_verified"])
         r = self.ok("recipe/archive", {"id": r["id"], "rev": r["rev"]})["recipes"][0]
         r = self.ok("recipe/restore", {"id": r["id"], "rev": r["rev"]})["recipes"][0]
         self.assertIsNone(r["archived_at"])

@@ -164,6 +164,12 @@ dialog h2 { margin: 0 0 14px; font-size: 18px; }
 .items li { display: flex; align-items: flex-start; gap: 6px; padding: 3px 0; }
 .items li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .items .meta { display: inline-flex; margin: 0; margin-inline-start: 10px; font-size: 12.5px; }
+.steps { margin: 4px 0 0; padding: 0; list-style: none; }
+.steps li { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; }
+details.ev .steps li > div { flex: 1; min-width: 0; margin: 0; padding: 0; background: none; color: var(--text); }
+details.ev .steps .ok > div { color: var(--muted); text-decoration: line-through; }
+.steps .tick, .items .tick { flex: none; width: 20px; height: 20px; }
+.steps .tick svg, .items .tick svg { width: 11px; height: 11px; }
 .items .gone > div { color: var(--muted); text-decoration: line-through; }
 .adder { display: flex; gap: 8px; }
 .adder input { flex: 1; min-width: 0; }
@@ -262,7 +268,15 @@ function icon(name) {
 const btn = (label, onclick, cls = "small", ic) => h("button", { type: "button", class: "btn " + cls, onclick }, ic && icon(ic), label);
 const norm = (s) => String(s ?? "").toLowerCase().replace(/[\u064b-\u0652\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه");
 const hit = (q, ...fields) => { const all = norm(fields.flat(9).join(" ")); return norm(q).split(/\s+/).every((w) => all.includes(w)); };
-const day = (d) => d ? `\u2066${d}\u2069` : "";        // التاريخ يُعزل، وإلا انقلب ترتيبه وسط العربي
+const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+/* «22 ديسمبر · 1:44 م». تاريخ قديم محفوظ من غير ساعة يظهر من غيرها، ولا نخمّن */
+function day(d) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d))?/.exec(d || ""), month = m && MONTHS[m[2] - 1];
+  if (!month) return d ? `\u2066${d}\u2069` : "";
+  const time = m[4] ? ` · ${m[4] % 12 || 12}:${m[5]} ${m[4] < 12 ? "ص" : "م"}` : "";
+  return `\u2067${+m[3]} ${month}${m[1] === S.today.slice(0, 4) ? "" : " " + m[1]}${time}\u2069`;      // معزول من اليمين، وإلا لزق رقم اليوم في كلمة إنجليزية قبله
+}
+const stamps = (text) => text.replace(/^\d{4}-\d\d-\d\d(?: \d\d:\d\d)?(?= — )/gm, day);        // تواريخ الدليل للعرض بس، والمحفوظ زي ما هو
 const daysAgo = (n) => n === 0 ? "النهارده" : n === 1 ? "من امبارح" : n === 2 ? "من يومين" : n <= 10 ? `من ${n} أيام` : `من ${n} يوم`;
 
 let toastTimer;
@@ -400,11 +414,21 @@ const setTask = (id, patch, msg) => act("task/update", { id, rev: taskOf(id).rev
 const markTested = (id) => setTask(id, STATE.tested, "اتسجلت: خالص ومتجرّب");
 async function finish(id) { if (await setTask(id, { status: "done" })) toast("خلصت. جرّبتها واشتغلت؟", "أيوه، اتجرّبت", () => markTested(id)); }
 const bar = (p) => p && h("div", { class: "prog" }, h("progress", { max: 100, value: p.percent, "aria-label": `${p.percent}%` }), `${p.done} من ${p.target} · ${p.percent}%`);
+async function setStep(id, x) {
+  const t = taskOf(id), last = !x.done_at && t.status === "open" && live(t.steps).every((s) => s.id === x.id || s.done_at);
+  $("toast").hidden = true;                   // سؤال «نقفل المهمة؟» مايفضلش ظاهر بعد ما فرع يرجع مفتوح
+  const ok = await act("task/update", { id, [x.done_at ? "reopen_steps" : "done_steps"]: [x.id] });
+  if (ok && last && !$("dlg").open) toast("كل الفروع خلصت. نقفل المهمة؟", "اقفلها", () => finish(id));
+  return ok;
+}
+const stepLine = (id, x, go) => [h("button", { type: "button", class: "tick " + (x.done_at ? "tested" : ""), "aria-pressed": String(!!x.done_at), "aria-label": x.done_at ? "رجّع الفرع مفتوح" : "الفرع ده خلص", onclick: go || (() => setStep(id, x)) }, icon("check")),
+  h("div", { dir: "auto" }, x.text)];
+const openable = (key, name, ...kids) => h("details", { class: "ev", open: OPEN.has(key), ontoggle: (e) => { OPEN[e.target.open ? "add" : "delete"](key); } }, h("summary", null, name), ...kids);
 const linkTo = (l) => /^https?:/i.test(l.url) ? h("a", { href: l.url, target: "_blank", rel: "noopener noreferrer", title: l.url }, l.label || l.url.replace(/^https?:\/\//i, ""))
   : h("button", { type: "button", class: "linkish", title: "انسخ: " + l.url, onclick: () => copy(l.url, "المسار اتنسخ") }, l.label || l.url);
 const stampOf = (x) => h("div", { class: "meta" }, h("span", null, day(x.at)), x.by && h("span", null, "من ", h("bdi", null, x.by)));
 function taskRow(t) {
-  const done = t.status === "done", L = S.labels, notes = live(t.notes), links = live(t.links), more = [t.evidence && "الدليل", notes.length && `ملاحظات (${notes.length})`].filter(Boolean).join(" و");
+  const done = t.status === "done", L = S.labels, notes = live(t.notes), links = live(t.links), steps = live(t.steps), more = [t.evidence && "الدليل", notes.length && `ملاحظات (${notes.length})`].filter(Boolean).join(" و");
   return h("div", { class: "row" + (done ? " is-done" : ""), "data-id": t.id },
     h("button", { type: "button", class: "tick " + t.state, "aria-label": done ? "رجّعها مفتوحة" : "علّم إنها خلصت", title: done ? "رجّعها مفتوحة" : "خلصت",
       onclick: () => done ? setTask(t.id, { status: "open" }, "رجعت مفتوحة") : finish(t.id) }, icon("check")),
@@ -413,12 +437,16 @@ function taskRow(t) {
         (t.state === "tested" || t.state === "untested") && h("span", { class: "tag " + t.state }, L.state[t.state]),
         [["sections", t.section], ["types", t.type]].map(([k, id]) => listName(k, id) && h("span", { class: "tag", dir: "auto" }, listName(k, id))),
         t.priority && t.priority !== "medium" && h("span", { class: t.priority === "high" ? "hi" : "" }, "أولوية " + (L.priority[t.priority] || t.priority)),
-        t.status === "open" && t.age != null && h("span", { class: t.age > S.stale_days ? "warn" : "" }, "مفتوحة " + daysAgo(t.age)),
+        t.status === "open" && t.age != null && h("span", { class: t.age > S.stale_days ? "warn" : "" }, `مفتوحة ${daysAgo(t.age)} (${day(t.created)})`),
         done && t.done_at && h("span", null, "خلصت " + day(t.done_at)),
+        !done && t.status !== "open" && t.created && h("span", null, "اتسجلت " + day(t.created)),
+        t.created_by && h("span", null, "سجّلها ", h("bdi", null, t.created_by)),
         t.inbox_id && h("span", null, "من الوارد")),
-      bar(t.progress), links.length > 0 && h("div", { class: "links" }, links.map(linkTo)),
-      more && h("details", { class: "ev", open: OPEN.has(t.id), ontoggle: (e) => { OPEN[e.target.open ? "add" : "delete"](t.id); } }, h("summary", null, more),
-        t.evidence && h("div", { dir: "auto" }, t.evidence), notes.map((n) => h("div", { dir: "auto" }, n.text, stampOf(n))))),
+      bar(t.progress),
+      steps.length > 0 && openable(t.id + "/steps", `الفروع (${steps.length})`, h("ul", { class: "steps" }, steps.map((x) => h("li", { class: x.done_at ? "ok" : "" }, stepLine(t.id, x))))),
+      links.length > 0 && h("div", { class: "links" }, links.map(linkTo)),
+      more && openable(t.id, more,
+        t.evidence && h("div", { dir: /[\u0600-\u06ff]/.test(t.evidence) ? "rtl" : "ltr" }, stamps(t.evidence)), notes.map((n) => h("div", { dir: "auto" }, n.text, stampOf(n))))),
     h("div", { class: "acts" },
       (done && t.state !== "tested") && btn("اتجرّبت", () => markTested(t.id), "small", "check"),
       (() => { const s = states(t); s.setAttribute("aria-label", "حالة " + t.id);
@@ -426,7 +454,7 @@ function taskRow(t) {
       btn("التفاصيل", () => editTask(t.id), "small ghost")));
 }
 /* نافذة المهمة: الحقول تتحفظ بزر «احفظ»، والبنود والروابط والملاحظات تتحفظ فوراً. اللي بيتكتب مايضيعش لو وكيل عدّل المهمة في نفس الوقت */
-const PARTS = { entries: ["البنود", "اكتب بند، أو سيبه فاضي عشان تعدّ واحد"], links: ["الروابط", "رابط أو مسار على الجهاز"], notes: ["الملاحظات", "ملاحظة جديدة"] };
+const PARTS = { steps: ["الفروع", "فرع جديد"], entries: ["البنود", "اكتب بند، أو سيبه فاضي عشان تعدّ واحد"], links: ["الروابط", "رابط أو مسار على الجهاز"], notes: ["الملاحظات", "ملاحظة جديدة"] };
 function editTask(id) {
   let base = taskOf(id);
   const pick = (key, value) => options({ "": "—", ...Object.fromEntries(S[key].filter((x) => !x.archived_at || x.id === value).map((x) => [x.id, x.name])) }, value || "");
@@ -452,12 +480,12 @@ function editTask(id) {
     if (!t) return;
     if (JSON.stringify(read(t)) === JSON.stringify(read(base))) base = t; else note.hidden = false;
     for (const key of Object.keys(PARTS)) {
-      const line = (x) => h("li", { class: x.removed_at ? "gone" : "" }, h("div", { dir: "auto" }, key === "links" ? linkTo(x) : x.text || "(واحد)", stampOf(x)),
+      const line = (x) => h("li", { class: x.removed_at ? "gone" : "" }, key === "steps" ? stepLine(id, x, () => run(() => setStep(id, x), null, true)) : h("div", { dir: "auto" }, key === "links" ? linkTo(x) : x.text || "(واحد)", stampOf(x)),
         x.removed_at ? mini("رجّعه", "back", () => run(() => send({ restore_item: { list: key, id: x.id } }, true), null, true)) : mini("شيله من القايمة", "x", () => run(() => send({ remove_item: { list: key, id: x.id } }, true), null, true)));
       const here = live(t[key]), gone = t[key].filter((x) => x.removed_at), k = `${id}/${key}`;
-      lists[key].replaceChildren(h("h3", null, PARTS[key][0] + (here.length ? ` (${here.length})` : ""), key === "entries" && (bar(t.progress) || h("span", { class: "meta" }, "حدّد «الهدف» عشان تظهر النسبة"))),
-        ...(here.length ? [h("ul", { class: "items" }, here.map(line).reverse())] : []),
-        ...(gone.length ? [h("details", { class: "ev", open: OPEN.has(k), ontoggle: (e) => { OPEN[e.target.open ? "add" : "delete"](k); } }, h("summary", null, `اتشالوا (${gone.length})`), h("ul", { class: "items" }, gone.map(line)))] : []));
+      lists[key].replaceChildren(h("h3", null, PARTS[key][0] + (here.length ? ` (${here.length})` : ""), key === "entries" && ((t.target_count && bar(t.progress)) || h("span", { class: "meta" }, "حدّد «الهدف» عشان تظهر النسبة"))),
+        ...(here.length ? [h("ul", { class: "items" }, key === "steps" ? here.map(line) : here.map(line).reverse())] : []),
+        ...(gone.length ? [openable(k, `اتشالوا (${gone.length})`, h("ul", { class: "items" }, gone.map(line)))] : []));
     }
   }
   const save = () => {
@@ -570,7 +598,7 @@ function noteRow(n) {
     h("div", null, h("div", { class: "t", dir: "auto" }, n.text),
       h("div", { class: "meta" }, h("span", { class: "tag " + n.state }, { pending: "معلّقة", approved: "معتمدة", archived: "مؤرشفة" }[n.state]),
         h("span", null, L.category[n.category] || n.category), h("span", { class: trusted(n.source) ? "" : "tag risk" }, L.source[n.source] || "مصدر مش معروف"),
-        h("span", null, `${n.id} · ${n.created_at || ""}`),
+        h("span", null, `${n.id} · ${day(n.created_at)}`),
         n.proposed_by && h("span", null, "من ", h("bdi", null, n.proposed_by)),
         n.replaces && h("span", null, "بديل عن " + n.replaces),
         n.state === "archived" && h("span", null, n.replaced_by ? `اتبدلت بـ ${day(n.replaced_by)} في ${day(n.archived_at)}` : `اتأرشفت ${day(n.archived_at)}`),

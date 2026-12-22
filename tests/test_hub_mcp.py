@@ -7,7 +7,6 @@ import sys
 import tempfile
 import threading
 import unittest
-from datetime import date
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -119,7 +118,9 @@ class TaskTools(McpBase):
         new = self.good(c, "add_task", title="مهمة من وكيل", priority="high")["added"]
         self.assertEqual((new["id"], new["status"], new["priority"]), ("T-18", "open", "high"))
         done = self.good(c, "update_task", id="T-18", status="done", evidence="اتجرّبت")["updated"]
-        self.assertEqual((done["status"], done["done_at"]), ("done", date.today().isoformat()))
+        self.assertEqual((done["status"], new["created_by"]), ("done", "Antigravity"))
+        self.fresh(done["done_at"])
+        self.assertRegex(done["evidence"], r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2} — ")
         self.assertTrue(done["evidence"].endswith("اتجرّبت"))
         more = self.good(c, "update_task", id="T-18", evidence="دليل تاني")["updated"]["evidence"]
         self.assertIn("اتجرّبت\n", more)
@@ -172,6 +173,29 @@ class TaskTools(McpBase):
             self.assertTrue(c.tool("update_task", id=new["id"], **args)[0], args)
         self.assertTrue(c.tool("list_tasks", id="T-99")[0])
 
+    def test_steps_must_be_finished_before_closing(self):
+        c = self.client(name="AlphaCode")
+        new = self.good(c, "add_task", title="ابني الموقع", steps=["التصميم", "البرمجة", "النشر"])["added"]
+        self.assertEqual((new["steps"][0], new["progress"]["target"]), ({"id": "B-1", "text": "التصميم", "done": False}, 3))
+        got = self.good(c, "update_task", id=new["id"], done_steps=["B-1"], note="بدأت")["updated"]
+        self.assertEqual(got["progress"], {"done": 1, "target": 3, "percent": 33})
+        before = self.raw("tasks.json")
+        failed, text = c.tool("update_task", id=new["id"], status="done", evidence="x", done_steps=["B-2"])
+        self.assertEqual((failed, "B-3" in text, "B-2" in text), (True, True, False))
+        self.assertTrue(c.tool("update_task", id=new["id"], status="done", done_steps=["B-2", "B-3"], steps=["فرع جديد"])[0])
+        self.assertEqual(self.raw("tasks.json"), before)
+        got = self.good(c, "update_task", id=new["id"], status="done", evidence="x", done_steps=["B-2", "B-3"])["updated"]
+        self.assertEqual((got["status"], got["progress"]["percent"]), ("done", 100))
+        self.assertEqual(["steps" in t for t in self.good(c, "list_tasks", query="النشر")["tasks"]], [False])
+
+    def test_the_same_task_from_two_editors_is_recorded_once(self):
+        first = self.good(self.client(name="A"), "add_task", title="أصلّح زرار الحفظ")["added"]
+        other = self.client(name="B")
+        failed, text = other.tool("add_task", title="اصلح  زرار الحفظ")
+        self.assertEqual((failed, first["id"] in text), (True, True))
+        self.good(other, "update_task", id=first["id"], status="done")
+        self.assertNotEqual(self.good(other, "add_task", title="أصلّح زرار الحفظ")["added"]["id"], first["id"])       # خلصت ورجعت: مهمة جديدة
+
     def test_sections_are_chosen_by_name_and_only_the_owner_makes_them(self):
         c = self.client()
         self.assertIn("المالك يضيفها", c.tool("add_task", title="x", section="بوتات")[1])
@@ -199,16 +223,16 @@ class TaskTools(McpBase):
         clients = [self.client(name=f"A{i}") for i in range(3)]
         errors = []
 
-        def agent(c):
+        def agent(c, who):
             for i in range(8):
-                failed, text = c.tool("add_task", title=f"مهمة {i}")
+                failed, text = c.tool("add_task", title=f"مهمة {i} من {who}")
                 if failed:
                     errors.append(text)
 
         def app():
             for i in range(8):
                 self.ok("task/add", {"title": f"من التطبيق {i}"})
-        ts = [threading.Thread(target=agent, args=(c,)) for c in clients] + [threading.Thread(target=app)]
+        ts = [threading.Thread(target=agent, args=(c, who)) for who, c in enumerate(clients)] + [threading.Thread(target=app)]
         [t.start() for t in ts]
         [t.join() for t in ts]
         tasks = self.get_json("tasks.json")["tasks"]

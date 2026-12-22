@@ -13,9 +13,11 @@ The interface is in Arabic (Egyptian). An English interface is wanted: see [CONT
 ## What it does
 
 - **Tasks:** open, deferred, missed, or done. "Done" comes in two kinds: **done and tested**, and **done but not tested**. An agent cannot mark a task as tested without writing what it tried.
+- **Branches:** split a task into steps. Tick them in the list, and the progress bar follows.
 - **Collection tasks:** set a target such as "20 sites", add items one by one, and the progress bar fills itself.
 - **Sections and types:** make your own lists and filter by them. Each task can also hold several links and dated notes.
 - **Quick add:** `Ctrl+K` adds a task or closes one from anywhere in the app.
+- **Date and time:** every change keeps the hour, and shows which agent added the task.
 - **Live updates:** when an agent adds or changes something, it appears within seconds and lights up briefly.
 - **Memory and decisions:** facts and rules you want agents to follow. Everything an agent proposes waits for your approval, and only approved notes are given to agents by default.
 - **Recipes:** steps that worked once, ready to copy to an agent next time.
@@ -57,14 +59,22 @@ claude mcp add --scope user zizo-hub -- "C:\path\to\zizo-hub-mcp.exe"
 **OpenCode** (`~/.config/opencode/opencode.json`):
 
 ```json
-{ "mcp": { "servers": { "zizo-hub": { "type": "local", "command": ["C:\\path\\to\\zizo-hub-mcp.exe"] } } } }
+{ "mcp": { "servers": { "zizo-hub": { "type": "local", "command": ["C:\\path\\to\\zizo-hub-mcp.exe"], "codemode": false } } } }
+```
+
+Keep `"codemode": false`. Without it, newer OpenCode versions hide the tools behind a code step, and most models never find them.
+
+The connector tells agents to record real work without being asked. Some models still skip it. A line in your own `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` helps:
+
+```
+Before real work, call list_tasks in zizo-hub. Record every multi-step or postponed task there with its branches, and update it as soon as its state changes.
 ```
 
 Running from source? Use `python` as the command and the path of `app\hub_mcp.py` as its argument.
 
 | Tool | What it does |
 |---|---|
-| `list_tasks`, `add_task`, `update_task` | Read, add and update tasks, with their notes, links and collected items |
+| `list_tasks`, `add_task`, `update_task` | Read, add and update tasks, with their branches, notes, links and collected items. A second open task with the same title is refused |
 | `list_memory` | Approved notes, unless the agent asks for others, which are marked as not approved |
 | `propose_memory` | Suggest a note. It is always saved as pending |
 | `add_recipe` | Save steps that worked |
