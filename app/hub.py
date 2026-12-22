@@ -1,0 +1,980 @@
+# -*- coding: utf-8 -*-
+"""
+Zizo Hub — لوحة محلية على جهازك: مهام، ذاكرة وقرارات، وصفات، مسارات، وتقرير مراجعة.
+
+- Python stdlib فقط، على 127.0.0.1 فقط. لا AI ولا إنترنت ولا مفاتيح.
+- البيانات ملفات JSON في مجلد منفصل عن البرنامج (data_dir)، وقد يعدّلها محررون مباشرة. لذلك كل حفظ:
+  يقرأ الملف من جديد ➔ يعدّل بنداً واحداً ➔ يتأكد أن الملف لم يتغير أثناء ذلك ➔ نسخة احتياطية ➔ temp + replace.
+- لا يوجد أي مسار حذف. كل تغيير يُسجَّل قبل/بعد في changes.ndjson (إلحاق فقط).
+- وسيط الوكلاء hub_mcp.py يستخدم نفس الدوال من عملية منفصلة، والقفل بينهما على الملف .hub.lock.
+- desktop.py يعرض نفس الصفحة في نافذة مستقلة. تشغيل هذا الملف وحده يعرضها في المتصفح.
+"""
+import argparse
+import ctypes
+import hashlib
+import json
+import msvcrt
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import urllib.request
+import webbrowser
+from contextlib import contextmanager
+from ctypes import wintypes
+from datetime import date, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import PureWindowsPath
+
+VERSION = "1.2.0"
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+PROGRAM_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else APP_DIR
+APP_ID = "zizo-hub"
+PORTS = range(8377, 8387)
+MAX_BODY = 256 * 1024
+IDLE_EXIT_S = 15 * 60          # الصفحة تسأل كل 30 ثانية؛ لو اتقفلت، السيرفر يقفل نفسه
+STALE_DAYS = 3
+RECENT_DAYS = 7
+
+LOCK_FILE, LOG_FILE = ".hub.lock", "hub.log"
+INBOX_FILE = "inbox.md"         # يتغيّر من settings.json في مجلد البيانات: {"inbox": "اسم.md"}
+WRITABLE = ("tasks.json", "memory_notes.json", "recipes.json", "paths.json", "resume_state.json")
+EMPTY = {                       # ملفات اختيارية. tasks.json ليس منها: غيابه خطأ، لا قائمة فاضية
+    "memory_notes.json": {"schema_version": 1, "notes": []},
+    "recipes.json": {"schema_version": 1, "recipes": []},
+    "paths.json": {"schema_version": 1, "projects": [], "tools_and_skills": [], "providers": []},
+    "references.json": {"schema_version": 1, "references": []},
+    "settings.json": {},
+}
+
+TASK_STATUS = {"open": "مفتوح", "done": "خالص", "deferred": "مؤجل", "missed": "منسي"}
+PRIORITY = {"high": "عالية", "medium": "متوسطة", "low": "منخفضة"}
+CATEGORIES = {"about": "عنك", "preferences": "تفضيلات", "people": "أشخاص",
+              "routines": "روتين", "decisions": "قرارات", "lessons": "دروس وأخطاء"}
+SOURCES = {"owner_direct": "كلامي المباشر", "voice_confirmed": "فويس وأكّدته",
+           "agent": "اقتراح وكيل", "agent_proposed": "اقتراح وكيل من الوسيط", "external": "موقع أو إيميل أو ملف"}
+TRUSTED = ("owner_direct", "voice_confirmed")
+
+PATH_GROUPS = ("projects", "tools_and_skills")
+TREE_LIMIT = 200
+TREE_SKIP = {".git", "__pycache__", "node_modules", ".venv"}
+
+# سطر الوارد: - [ ] نص المهمة — 2026-01-31 09:00 `V-1a2b3c4d`   (التاريخ اختياري، والرقم يمنع التكرار)
+_INBOX_ID = re.compile(r"\b[A-Z]{1,8}-[0-9a-f]{8}\b")
+_INBOX_LINE = re.compile(r"^\s*- \[([ xX])\]\s+(.*?)(?:\s+—\s+(\d{4}-\d{2}-\d{2}) \d{2}:\d{2})?\s+`([A-Z]{1,8}-[0-9a-f]{8})`\s*$")
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_LOCAL_PATH = re.compile(r"[A-Za-z]:[\\/]")          # لا مسارات نسبية ولا شبكة
+_reserved = getattr(os.path, "isreserved", None) or (lambda p: p != p.rstrip(" .") or PureWindowsPath(p).is_reserved())
+
+
+class HubError(Exception):
+    """خطأ مفهوم للمستخدم. code هو كود HTTP."""
+
+    def __init__(self, message, code=400):
+        super().__init__(message)
+        self.code = code
+
+
+class _Changed(Exception):
+    pass
+
+
+def _today():
+    return date.today().isoformat()
+
+
+def _now():
+    return datetime.now().strftime("%Y-%m-%d %H:%M")
+
+
+def _rev(item):
+    return hashlib.sha256(json.dumps(item, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:12]
+
+
+def _text(value, label, limit, required=True):
+    if value is None:
+        value = ""
+    if not isinstance(value, str):
+        raise HubError(f"{label}: قيمة غير صحيحة")
+    value = "".join(c for c in value.replace("\r\n", "\n") if c in "\n\t" or c.isprintable() or c in "\u200c\u200d").strip()
+    if required and not value:
+        raise HubError(f"{label} فاضي")
+    if len(value) > limit:
+        raise HubError(f"{label} أطول من {limit} حرف")
+    return value
+
+
+def _choice(value, allowed, label):
+    if not isinstance(value, str) or value not in allowed:
+        raise HubError(f"{label}: اختيار غير معروف")
+    return value
+
+
+def _days_since(day):
+    try:
+        return (date.today() - date.fromisoformat(str(day)[:10])).days
+    except ValueError:
+        return None
+
+
+# ======================================================================
+# الملفات
+# ======================================================================
+class Store:
+    def __init__(self, root):
+        self.root = os.path.abspath(root)
+        self.lock = threading.RLock()
+        self.by = None                   # اسم الوكيل لو التعديل جاي من الوسيط
+
+    def _path(self, name):
+        return os.path.join(self.root, name)
+
+    def _read(self, name):
+        """يعيد (المحتوى، بصمة الملف). الملف التالف أو الناقص = خطأ واضح، ولا يُكتب فوقه أبداً."""
+        try:
+            with open(self._path(name), "rb") as f:
+                raw = f.read()
+        except FileNotFoundError:
+            if name in EMPTY:
+                return json.loads(json.dumps(EMPTY[name])), None
+            raise HubError(f"الملف {name} مش موجود", 500) from None
+        except OSError as e:
+            raise HubError(f"مش قادر أفتح {name}: {type(e).__name__}", 500) from None
+        try:
+            doc = json.loads(raw.decode("utf-8-sig"))
+        except (ValueError, UnicodeDecodeError) as e:
+            where = f" (سطر {e.lineno})" if isinstance(e, json.JSONDecodeError) else ""
+            raise HubError(f"الملف {name} فيه خطأ في الكتابة{where}. مش هعدّل فيه لحد ما يتصلح", 500) from None
+        if not isinstance(doc, dict):
+            raise HubError(f"الملف {name} شكله غير متوقع", 500)
+        return doc, hashlib.sha256(raw).digest()
+
+    def _backup(self, name):
+        """آخر نسخة قبل الحفظ (.bak)، ونسخة أول اليوم التي لا تُستبدل."""
+        src = self._path(name)
+        folder = self._path("backups")
+        os.makedirs(os.path.join(folder, _today()), exist_ok=True)
+        daily = os.path.join(folder, _today(), name)
+        for dst in ([] if os.path.exists(daily) else [daily]) + [os.path.join(folder, name + ".bak")]:
+            tmp = f"{dst}.{secrets.token_hex(4)}.tmp"
+            shutil.copy2(src, tmp)
+            os.replace(tmp, dst)
+
+    def _write(self, name, doc, stamp):
+        if name not in WRITABLE:
+            raise HubError("ملف للقراءة فقط", 403)
+        path = self._path(name)
+        tmp = f"{path}.{secrets.token_hex(4)}.tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+                f.write(json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            if stamp is not None:
+                self._backup(name)
+            for attempt in range(6):
+                if (self._read(name)[1] if os.path.exists(path) else None) != stamp:
+                    raise _Changed
+                try:
+                    os.replace(tmp, path)
+                    return
+                except PermissionError:          # محرر أو برنامج حماية ماسك الملف لحظياً
+                    if attempt == 5:
+                        raise HubError(f"الملف {name} مفتوح في برنامج تاني. جرّب تاني بعد لحظة", 503) from None
+                    time.sleep(0.08)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+
+    @contextmanager
+    def _exclusive(self):
+        """كاتب واحد في كل لحظة، ولو من برنامجين. Windows يفك القفل وحده لو البرنامج وقع."""
+        with self.lock, open(self._path(LOCK_FILE), "ab") as f:
+            for _ in range(200):
+                try:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.05)
+            else:
+                raise HubError("ملفات الهوب مشغولة دلوقتي. جرّب تاني بعد لحظة", 503)
+            try:
+                yield
+            finally:
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+    def change(self, name, action, fn):
+        """يقرأ ويعدّل ويحفظ. fn(doc) تعيد [(id, قبل, بعد), ...]. لو عدّل محرر الملف أثناء ذلك نعيد من أحدث نسخة."""
+        with self._exclusive():
+            for _ in range(5):
+                doc, stamp = self._read(name)
+                diff = fn(doc)
+                if not diff:
+                    return []
+                try:
+                    self._write(name, doc, stamp)
+                except _Changed:
+                    continue
+                with open(self._path("changes.ndjson"), "a", encoding="utf-8", newline="\n") as f:
+                    for item_id, before, after in diff:
+                        f.write(json.dumps({"at": _now(), "file": name, "action": action, "id": item_id,
+                                            **({"by": self.by} if self.by else {}),
+                                            "before": before, "after": after}, ensure_ascii=False) + "\n")
+                return diff
+        raise HubError("الملف بيتعدّل من برنامج تاني دلوقتي. جرّب تاني بعد لحظة", 409)
+
+
+def data_dir(chosen=None):
+    """--data-dir، ثم ZIZO_HUB_DATA، ثم config.json بجانب البرنامج، ثم ~/ZizoHub.
+    الافتراضي خارج AppData عمداً: برامج Microsoft Store ترى نسخة خاصة بها من AppData، فتنقسم البيانات بين التطبيق والوسيط."""
+    chosen = chosen or os.environ.get("ZIZO_HUB_DATA")
+    if chosen:
+        return os.path.abspath(os.path.expanduser(chosen))
+    path = os.path.join(PROGRAM_DIR, "config.json")
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            chosen = json.load(f)["data_dir"]
+        return os.path.abspath(os.path.join(PROGRAM_DIR, os.path.expanduser(chosen)))
+    except FileNotFoundError:
+        return os.path.join(os.path.expanduser("~"), "ZizoHub")
+    except (OSError, ValueError, KeyError, TypeError):
+        raise HubError(f'الملف {path} فيه خطأ. شكله الصحيح: {{"data_dir": "C:/مجلد/البيانات"}}', 500) from None
+
+
+def _starter(root):
+    def task(n, title):
+        return {"id": f"T-{n:02d}", "title": title, "status": "open", "priority": "medium", "evidence": "", "created_at": _today()}
+    return {
+        "paths.json": {**EMPTY["paths.json"], "projects": [{"id": "P-001", "name": "مجلد بيانات Zizo Hub", "path": root.replace("\\", "/"), "tags": []}]},
+        "tasks.json": {"schema_version": 1, "tasks": [task(1, "علّم على الدايرة اللي جنب المهمة دي عشان تقفلها"),
+                                                       task(2, "ضيف مجلد مشروعك من تبويب «المسارات والأدوات»")]},
+    }
+
+
+def open_store(root):
+    """مجلد جديد أو فاضي: تُنشأ ملفات البداية. مجلد فيه حاجات تانية وبلا tasks.json: يُرفض، ولا نكتب فيه."""
+    store = Store(root)
+    try:
+        os.makedirs(store.root, exist_ok=True)
+        files = _starter(store.root)     # tasks.json آخرها، فوجوده يعني أن البداية اكتملت
+        if os.path.exists(store._path("tasks.json")):
+            return store
+        if any(f not in (*files, LOCK_FILE, LOG_FILE) and not f.endswith(".tmp") for f in os.listdir(store.root)):      # tmp: نسخة تانية بتبدأ في نفس اللحظة
+            raise HubError(f"المجلد {store.root} مفيهوش tasks.json وفيه ملفات تانية. لو دي بياناتك، هتلاقي آخر نسخة في backups. ولو مكان جديد، اختار مجلد فاضي", 500)
+        with store._exclusive():
+            for name, doc in files.items():
+                if not os.path.exists(store._path(name)):
+                    store._write(name, doc, None)
+    except OSError as e:
+        raise HubError(f"مش قادر أستخدم المجلد {store.root}: {type(e).__name__}", 500) from None
+    return store
+
+
+def _copy(item):
+    return json.loads(json.dumps(item, ensure_ascii=False))
+
+
+def _items(doc, key, name):
+    items = doc.get(key)
+    if not isinstance(items, list) or not all(isinstance(x, dict) for x in items):
+        raise HubError(f"الملف {name} ناقصه «{key}»", 500)
+    return items
+
+
+def _pick(items, body):
+    """البند المطلوب، بشرط أن المستخدم كان يرى أحدث نسخة منه."""
+    for it in items:
+        if it.get("id") == body.get("id"):
+            if _rev(it) != body.get("rev"):
+                raise HubError("البند ده اتعدّل من برّه التطبيق. حدّثت لك الصفحة، راجعه وجرّب تاني", 412)
+            return it
+    raise HubError("البند مش موجود", 404)
+
+
+def _next_id(items, prefix, width):
+    nums = [int(m.group(1)) for it in items if (m := re.fullmatch(prefix + r"-(\d+)", str(it.get("id"))))]
+    return f"{prefix}-{max(nums, default=0) + 1:0{width}d}"
+
+
+# ======================================================================
+# المهام
+# ======================================================================
+def _created(task):
+    day = _DATE.search(str(task.get("reopened_at") or task.get("created_at") or task.get("ref_id") or ""))
+    return day.group(0) if day else None
+
+
+def _sync_counts(store):
+    """resume_state.json يقرأه الوكلاء للاستئناف، فنُبقي عدّاده مطابقاً لـ tasks.json."""
+    def fn(doc):
+        tasks = _items(store._read("tasks.json")[0], "tasks", "tasks.json")
+        counts = {"total": len(tasks), **{s: sum(t.get("status") == s for t in tasks) for s in ("done", "open", "deferred", "missed")}}
+        if doc.get("counts") == counts:
+            return []
+        before = _copy(doc.get("counts"))
+        doc["counts"], doc["last_updated"] = counts, _today()
+        return [("counts", before, counts)]
+    try:
+        store.change("resume_state.json", "sync_counts", fn)
+    except HubError:
+        pass                    # المهمة نفسها اتحفظت؛ العدّاد يتظبط مع الحفظ التالي
+
+
+def _set_status(task, status):
+    if task.get("status") == status:
+        return
+    task["status"] = status
+    task["done_at"] = _today() if status == "done" else None
+    if status == "open":
+        task["reopened_at"] = _today()
+
+
+def task_add(store, body):
+    title = _text(body.get("title"), "المهمة", 500)
+    priority = _choice(body.get("priority", "medium"), PRIORITY, "الأولوية")
+
+    def fn(doc):
+        tasks = _items(doc, "tasks", "tasks.json")
+        task = {"id": _next_id(tasks, "T", 2), "title": title, "status": "open", "priority": priority, "evidence": "", "created_at": _today()}
+        tasks.append(task)
+        doc["updated_at"] = _today()
+        return [(task["id"], None, _copy(task))]
+    diff = store.change("tasks.json", "task_add", fn)
+    _sync_counts(store)
+    return diff[0][2]
+
+
+def task_update(store, body):
+    def fn(doc):
+        task = _pick(_items(doc, "tasks", "tasks.json"), body)
+        before = _copy(task)
+        if "title" in body:
+            task["title"] = _text(body["title"], "المهمة", 500)
+        if "priority" in body:
+            task["priority"] = _choice(body["priority"], PRIORITY, "الأولوية")
+        if "evidence" in body:
+            task["evidence"] = _text(body["evidence"], "الدليل", 4000, required=False)
+        if "status" in body:
+            _set_status(task, _choice(body["status"], TASK_STATUS, "الحالة"))
+        if task == before:
+            return []
+        doc["updated_at"] = task["updated_at"] = _today()
+        return [(task["id"], before, _copy(task))]
+    diff = store.change("tasks.json", "task_update", fn)
+    _sync_counts(store)
+    return diff[0][2] if diff else None
+
+
+def inbox_tasks(store, tasks_doc):
+    """مهام كتبها برنامج خارجي في ملف الوارد ولم تُضم بعد. الملف نفسه للقراءة فقط هنا."""
+    name = store._read("settings.json")[0].get("inbox", INBOX_FILE)
+    if not isinstance(name, str) or not name.strip(" .") or re.search(r'[\\/:*?"<>|]', name):
+        raise HubError("settings.json: قيمة inbox لازم تكون اسم ملف بس", 500)
+    try:
+        with open(store._path(name), encoding="utf-8-sig") as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        return []
+    except (OSError, UnicodeDecodeError) as e:
+        raise HubError(f"مش قادر أقرا {name}: {type(e).__name__}", 500) from None
+    known = set(_INBOX_ID.findall(json.dumps(tasks_doc, ensure_ascii=False)))      # يشمل ما ضمّه محرر بيده
+    found = []
+    for line in lines:
+        m = _INBOX_LINE.match(line)
+        if m and m.group(4) not in known:
+            known.add(m.group(4))
+            found.append({"id": m.group(4), "text": m.group(2), "date": m.group(3), "checked": m.group(1) != " "})
+    return found
+
+
+def inbox_merge(store, body):
+    wanted = body.get("ids")
+    if not isinstance(wanted, list) or not wanted or not all(isinstance(x, str) for x in wanted):
+        raise HubError("مفيش مهام للضم")
+
+    def fn(doc):
+        tasks = _items(doc, "tasks", "tasks.json")
+        diff = []
+        for v in inbox_tasks(store, doc):
+            if v["id"] in wanted:
+                task = {"id": _next_id(tasks, "T", 2), "title": v["text"][:500], "status": "done" if v["checked"] else "open", "priority": "medium",
+                        "evidence": v["text"] if len(v["text"]) > 500 else "", "inbox_id": v["id"], "created_at": v["date"] or _today()}
+                if v["checked"]:
+                    task["done_at"] = _today()
+                tasks.append(task)
+                diff.append((task["id"], None, _copy(task)))
+        if not diff:
+            raise HubError("المهمة دي متضافة قبل كده", 409)
+        doc["updated_at"] = _today()
+        return diff
+    store.change("tasks.json", "inbox_merge", fn)
+    _sync_counts(store)
+
+
+# ======================================================================
+# الذاكرة والقرارات: معلّق ➔ معتمد ➔ مؤرشف، ولا حذف
+# ======================================================================
+def _note_hash(n):
+    return hashlib.sha256(json.dumps([n.get("category"), n.get("text"), n.get("source")], ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+
+def note_status(n):
+    """الاعتماد يُحسب فقط لو تم بزر «اعتمد» على هذا النص بالضبط. من كتب approved في الملف بيده يظل معلّقاً."""
+    if n.get("status") == "archived":
+        return "archived"
+    return "approved" if n.get("status") == "approved" and n.get("approved_hash") == _note_hash(n) else "pending"
+
+
+def _approve(n, body):
+    if n.get("source") not in TRUSTED and body.get("confirm_untrusted") is not True:
+        raise HubError("الملاحظة دي مش من كلامك المباشر. راجعها وأكّد الاعتماد", 409)
+    n.update(status="approved", approved_at=_today(), approved_hash=_note_hash(n))
+
+
+def _note_fields(body):
+    return {"category": _choice(body.get("category"), CATEGORIES, "الفئة"), "text": _text(body.get("text"), "الملاحظة", 4000),
+            "source": _choice(body.get("source"), SOURCES, "المصدر")}
+
+
+def _new_note(notes, body):
+    note = {"id": _next_id(notes, "M", 3), **_note_fields(body), "status": "pending", "created_at": _today(),
+            "approved_at": None, "archived_at": None, "replaced_by": None}
+    if body.get("approve") is True:
+        _approve(note, body)
+    notes.append(note)
+    return note
+
+
+def _live_note(notes, body):
+    note = _pick(notes, body)
+    if note.get("status") == "archived":
+        raise HubError("الملاحظة مؤرشفة. رجّعها الأول", 409)
+    return note
+
+
+def note_add(store, body):
+    store.change("memory_notes.json", "note_add", lambda doc: [
+        ((n := _new_note(_items(doc, "notes", "memory_notes.json"), body))["id"], None, _copy(n))])
+
+
+def note_propose(store, body, by):
+    """المدخل الوحيد للوكلاء من الوسيط: معلّقة دائماً. المصدر ثابت هنا ولا يُؤخذ من الطلب."""
+    def fn(doc):
+        note = _new_note(_items(doc, "notes", "memory_notes.json"),
+                         {"category": body.get("category"), "text": body.get("text"), "source": "agent_proposed"})
+        note.update(proposed_by=by, reason=_text(body.get("note"), "السبب", 1000, required=False))
+        return [(note["id"], None, _copy(note))]
+    return store.change("memory_notes.json", "note_propose", fn)[0][2]
+
+
+def note_update(store, body):
+    def fn(doc):
+        note = _live_note(_items(doc, "notes", "memory_notes.json"), body)
+        before = _copy(note)
+        note.update(_note_fields(body), updated_at=_today())
+        if body.get("approve") is True:
+            _approve(note, body)
+        else:
+            note.update(status="pending", approved_at=None)
+        return [(note["id"], before, _copy(note))]
+    store.change("memory_notes.json", "note_update", fn)
+
+
+def note_approve(store, body):
+    def fn(doc):
+        note = _live_note(_items(doc, "notes", "memory_notes.json"), body)
+        before = _copy(note)
+        _approve(note, body)
+        return [(note["id"], before, _copy(note))]
+    store.change("memory_notes.json", "note_approve", fn)
+
+
+def note_archive(store, body):
+    """أرشفة، أو استبدال: لو جاء نص بديل تُنشأ ملاحظة جديدة ويشير القديم إليها في نفس الحفظ."""
+    def fn(doc):
+        notes = _items(doc, "notes", "memory_notes.json")
+        old = _live_note(notes, body)
+        before = _copy(old)
+        diff = []
+        if "text" in body:
+            new = _new_note(notes, body)
+            new["replaces"] = old["id"]
+            old["replaced_by"] = new["id"]
+            diff.append((new["id"], None, _copy(new)))
+        old.update(status="archived", archived_at=_today())
+        return diff + [(old["id"], before, _copy(old))]
+    store.change("memory_notes.json", "note_replace" if "text" in body else "note_archive", fn)
+
+
+def note_restore(store, body):
+    def fn(doc):
+        note = _pick(_items(doc, "notes", "memory_notes.json"), body)
+        if note.get("status") != "archived":
+            return []
+        before = _copy(note)
+        note.update(status="pending", approved_at=None, archived_at=None, replaced_by=None)
+        return [(note["id"], before, _copy(note))]
+    store.change("memory_notes.json", "note_restore", fn)
+
+
+def memory_markdown(notes):
+    """المعتمد فقط، جاهز للصق عند أي وكيل."""
+    out = ["# الذاكرة المعتمدة (Zizo Hub)", f"> بتاريخ {_today()} · كل سطر اعتمده صاحب الجهاز بنفسه.", ""]
+    ok = [n for n in notes if note_status(n) == "approved"]
+    for key, label in CATEGORIES.items():
+        rows = [n for n in ok if n.get("category") == key]
+        if rows:
+            out += [f"## {label}"] + ["- " + str(n["text"]).replace("\n", "\n  ") + f" ({n['id']})" for n in rows] + [""]
+    return "\n".join(out).strip() + "\n" if ok else ""
+
+
+# ======================================================================
+# الوصفات
+# ======================================================================
+def _recipe_fields(body):
+    steps = body.get("steps")
+    if not isinstance(steps, list) or len(steps) > 60:
+        raise HubError("الخطوات: قيمة غير صحيحة")
+    steps = [s for s in (_text(x, "الخطوة", 2000, required=False) for x in steps) if s]
+    if not steps:
+        raise HubError("اكتب خطوة واحدة على الأقل")
+    return {"title": _text(body.get("title"), "اسم الوصفة", 200),
+            "category": _text(body.get("category"), "التصنيف", 60, required=False) or "عام",
+            "when_to_use": _text(body.get("when_to_use"), "متى تُستخدم", 1000, required=False), "steps": steps}
+
+
+def recipe_add(store, body):
+    def fn(doc):
+        items = _items(doc, "recipes", "recipes.json")
+        r = {"id": _next_id(items, "R", 3), **_recipe_fields(body), "last_verified": _today() if body.get("verified") is True else None,
+             "created_at": _today(), "archived_at": None}
+        items.append(r)
+        return [(r["id"], None, _copy(r))]
+    return store.change("recipes.json", "recipe_add", fn)[0][2]
+
+
+def _recipe_change(action, apply):
+    def run(store, body):
+        def fn(doc):
+            r = _pick(_items(doc, "recipes", "recipes.json"), body)
+            before = _copy(r)
+            apply(r, body)
+            return [(r["id"], before, _copy(r))] if r != before else []
+        store.change("recipes.json", action, fn)
+    return run
+
+
+# ======================================================================
+# المسارات: إضافة وأرشفة من التطبيق فقط. الوسيط يقرأها ولا يضيف إليها
+# ======================================================================
+def _all_paths(doc):
+    return [it for group in PATH_GROUPS for it in doc.get(group) or [] if isinstance(it, dict)]
+
+
+def path_add(store, body):
+    path = _text(body.get("path"), "المسار", 1000).strip('"')         # «Copy as path» في Windows يضيف علامتي تنصيص
+    if not _LOCAL_PATH.match(path):
+        raise HubError("اكتب المسار كامل، زي C:\\Projects\\app")
+    path = os.path.abspath(path)
+    if not os.path.exists(path):
+        raise HubError("المسار ده مش موجود على الجهاز")
+    tags = [t for t in (_text(x, "الوسم", 40, required=False) for x in _text(body.get("tags"), "الوسوم", 300, required=False).split(",")) if t]
+
+    def fn(doc):
+        known = _all_paths(doc)
+        same = next((it for it in known if isinstance(it.get("path"), str) and os.path.normcase(os.path.abspath(it["path"])) == os.path.normcase(path)), None)
+        if same:
+            raise HubError(f"المسار ده موجود قبل كده باسم «{same.get('name')}»" + (" في الأرشيف" if same.get("archived_at") else ""), 409)
+        item = {"id": _next_id(known, "P", 3), "name": _text(body.get("name"), "الاسم", 200, required=False) or os.path.basename(path) or path,
+                "path": path.replace("\\", "/"), "tags": tags, "created_at": _today()}
+        doc.setdefault("projects", [])
+        _items(doc, "projects", "paths.json").append(item)
+        return [(item["id"], None, _copy(item))]
+    store.change("paths.json", "path_add", fn)
+
+
+def _path_archive(archived):
+    def run(store, body):
+        def fn(doc):
+            it = _pick(_all_paths(doc), body)
+            before = _copy(it)
+            it["archived_at"] = _today() if archived else None
+            return [(it["id"], before, _copy(it))]
+        store.change("paths.json", "path_archive" if archived else "path_restore", fn)
+    return run
+
+
+ACTIONS = {
+    "task/add": task_add, "task/update": task_update, "inbox/merge": inbox_merge,
+    "note/add": note_add, "note/update": note_update, "note/approve": note_approve,
+    "note/archive": note_archive, "note/restore": note_restore,
+    "recipe/add": recipe_add,
+    "recipe/update": _recipe_change("recipe_update", lambda r, b: r.update(_recipe_fields(b), updated_at=_today())),
+    "recipe/verify": _recipe_change("recipe_verify", lambda r, b: r.update(last_verified=_today())),
+    "recipe/archive": _recipe_change("recipe_archive", lambda r, b: r.update(archived_at=_today())),
+    "recipe/restore": _recipe_change("recipe_restore", lambda r, b: r.update(archived_at=None)),
+    "path/add": path_add, "path/archive": _path_archive(True), "path/restore": _path_archive(False),
+}
+
+
+# ======================================================================
+# فتح المسارات وعرضها: قراءة فقط، وداخل جذور paths.json فقط
+# ======================================================================
+def _resolve(store, body):
+    """الطلب يحمل id من paths.json ومساراً فرعياً اختيارياً، ولا يُقبل مسار حر. realpath يكشف الروابط التي تخرج من الجذر."""
+    doc, _ = store._read("paths.json")
+    known = {it["id"]: it["path"] for it in reversed(_all_paths(doc))
+             if isinstance(it.get("id"), str) and isinstance(it.get("path"), str) and not it.get("archived_at")}
+    key, sub = body.get("id"), body.get("sub") or ""
+    if not isinstance(key, str) or key not in known:
+        raise HubError("المسار ده مش في قايمة المسارات", 403)
+    parts = sub.split("/") if isinstance(sub, str) and sub else []
+    if not isinstance(sub, str) or any(not p.strip(" .") or _reserved(p) or re.search(r'[\\:*?"<>|\x00-\x1f]', p) for p in parts):
+        raise HubError("مسار غير مسموح", 403)
+    if not _LOCAL_PATH.match(known[key]):
+        raise HubError("مسار غير مسموح", 403)
+    root = os.path.realpath(known[key])
+    path = os.path.realpath(os.path.join(root, *parts))
+    try:
+        inside = os.path.normcase(os.path.commonpath([root, path])) == os.path.normcase(root)
+    except ValueError:                   # قرصان مختلفان
+        inside = False
+    if not inside or not _LOCAL_PATH.match(path):
+        raise HubError("مسار غير مسموح", 403)
+    if not os.path.exists(path):
+        raise HubError("المسار ده مش موجود على الجهاز. يمكن اتنقل أو اتغيّر اسمه", 404)
+    return path
+
+
+_user32 = ctypes.WinDLL("user32")
+_user32.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+_user32.FindWindowExW.restype = wintypes.HWND
+_user32.IsWindowVisible.argtypes = [wintypes.HWND]
+_user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
+
+
+def _folder_windows():
+    found, w = set(), None
+    while (w := _user32.FindWindowExW(None, w, "CabinetWClass", None)) and w not in found:
+        found.add(w)
+    return found
+
+
+def _lift_new_window(before):
+    """السيرفر في الخلفية، فيفتح Windows نافذة المجلد ورا التطبيق. نرفعها فوقه أول ما تظهر."""
+    for _ in range(60):
+        time.sleep(0.1)
+        for w in _folder_windows() - before:
+            if _user32.IsWindowVisible(w):
+                for place in (-1, -2):   # فوق الكل ثم عادية، بلا تغيير مكان أو حجم أو تركيز
+                    _user32.SetWindowPos(w, place, 0, 0, 0, 0, 0x13)
+                return
+
+
+def _explorer(args):
+    # المسار بين علامتي تنصيص، واسم ملف Windows لا يحتوي عليها أبداً. بلا shell
+    threading.Thread(target=_lift_new_window, args=(_folder_windows(),), daemon=True).start()
+    subprocess.Popen(f'"{os.path.join(os.environ.get("SystemRoot", "C:\\Windows"), "explorer.exe")}" {args}', close_fds=True)
+
+
+def path_open(store, body):
+    """المجلد يُفتح، والملف يُشار إليه في مجلده بلا تشغيل."""
+    path = _resolve(store, body)
+    _explorer(f'"{path}"' if os.path.isdir(path) else f'/select,"{path}"')
+    return {"ok": True}
+
+
+def path_tree(store, body):
+    """مستوى واحد فقط في كل طلب."""
+    path = _resolve(store, body)
+    if not os.path.isdir(path):
+        raise HubError("ده ملف، مش مجلد")
+    try:
+        with os.scandir(path) as it:
+            rows = sorted((not e.is_dir(), e.name.casefold(), e.name) for e in it
+                          if e.name.lower() not in TREE_SKIP and not e.is_symlink() and not e.is_junction())
+    except OSError:
+        raise HubError("Windows مش سامح بقراية المجلد ده", 403) from None
+    return {"items": [{"name": name, "dir": not is_file} for is_file, _, name in rows[:TREE_LIMIT]], "more": max(0, len(rows) - TREE_LIMIT)}
+
+
+QUERIES = {"open": path_open, "tree": path_tree}
+
+
+# ======================================================================
+# القراءة والتقرير (كود حتمي)
+# ======================================================================
+def build_report(tasks, notes, inbox):
+    by = {s: [t for t in tasks if t.get("status") == s] for s in TASK_STATUS}
+    by["open"].sort(key=lambda t: list(PRIORITY).index(t["priority"]) if t.get("priority") in PRIORITY else 9)
+    stale = [t for t in by["open"] if (_days_since(_created(t)) or 0) > STALE_DAYS]
+    recent = [t for t in by["done"] if t.get("done_at") and _days_since(t["done_at"]) is not None and _days_since(t["done_at"]) < RECENT_DAYS]
+    pending = [n for n in notes if note_status(n) == "pending"]
+    counts = {"total": len(tasks), **{s: len(v) for s, v in by.items()}, "stale": len(stale), "recent_done": len(recent),
+              "pending_notes": len(pending), "inbox": len(inbox)}
+
+    def rows(title, items, line):
+        return [f"## {title} ({len(items)})"] + ([line(x) for x in items] or ["- مفيش"]) + [""]
+
+    def one(t):
+        return f"- {t.get('id')} · {t.get('title')}"
+    text = [f"# تقرير المراجعة — {_now()}",
+            f"مفتوح {counts['open']} · خالص {counts['done']} · مؤجل {counts['deferred']} · منسي {counts['missed']} · الإجمالي {counts['total']}", ""]
+    text += rows(f"مفتوح من أكتر من {STALE_DAYS} أيام", stale, lambda t: f"{one(t)} (من {_days_since(_created(t))} يوم)")
+    text += rows("مفتوح", by["open"], one)
+    text += rows("منسي", by["missed"], one)
+    text += rows("مؤجل", by["deferred"], one)
+    text += rows(f"خلص آخر {RECENT_DAYS} أيام", recent, one)
+    text += rows("ذاكرة مستنية اعتمادك", pending, lambda n: f"- {n.get('id')} · {str(n.get('text')).splitlines()[0][:160] if n.get('text') else ''}")
+    text += rows("مهام وصلت ولسه ماتضمتش", inbox, lambda v: f"- {v['id']} · {v['text']}")
+    ids = {"stale": stale, "open": by["open"], "missed": by["missed"], "deferred": by["deferred"], "recent_done": recent}
+    return {"counts": counts, "tasks": {k: [t.get("id") for t in v] for k, v in ids.items()},
+            "pending_notes": [n.get("id") for n in pending], "text": "\n".join(text).strip() + "\n"}
+
+
+def build_state(store):
+    errors = []
+
+    def load(name, key=None):
+        try:
+            doc, _ = store._read(name)
+            return doc, (_items(doc, key, name) if key else [])
+        except HubError as e:
+            errors.append(str(e))
+            return {}, []
+    with store.lock:
+        tasks_doc, tasks = load("tasks.json", "tasks")
+        _, notes = load("memory_notes.json", "notes")
+        _, recipes = load("recipes.json", "recipes")
+        paths, _ = load("paths.json")
+        refs, _ = load("references.json")
+        try:
+            inbox = inbox_tasks(store, tasks_doc)
+        except HubError as e:
+            errors.append(str(e))
+            inbox = []
+    for it in _all_paths(paths):
+        it["rev"] = _rev(it)
+        if isinstance(it.get("path"), str):
+            it["exists"], it["dir"] = os.path.exists(it["path"]), os.path.isdir(it["path"])
+    state = {
+        "app": VERSION, "today": _today(), "root": store.root.replace("\\", "/"), "errors": errors, "inbox": inbox,
+        "labels": {"status": TASK_STATUS, "priority": PRIORITY, "category": CATEGORIES, "source": SOURCES},
+        "trusted": TRUSTED, "stale_days": STALE_DAYS, "recent_days": RECENT_DAYS,
+        "tasks": [{**t, "rev": _rev(t), "created": _created(t), "age": _days_since(_created(t))} for t in tasks],
+        "notes": [{**n, "rev": _rev(n), "state": note_status(n),
+                   "tampered": n.get("status") == "approved" and note_status(n) != "approved"} for n in notes],
+        "recipes": [{**r, "rev": _rev(r)} for r in recipes],
+        "paths": paths, "references": refs.get("references") or [], "verdict_labels": refs.get("verdict_labels") or {},
+        "report": build_report(tasks, notes, inbox), "memory_markdown": memory_markdown(notes),
+    }
+    state["version"] = _rev({k: v for k, v in state.items() if k != "report"})
+    return state
+
+
+# ======================================================================
+# السيرفر المحلي
+# ======================================================================
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = False          # على Windows القيمة True تسمح لبرنامج تاني يركب نفس البورت
+
+    def __init__(self, port, store, window=False):
+        self.store, self.window = store, window
+        self.last_seen = time.monotonic()
+        super().__init__(("127.0.0.1", port), Handler)
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+    def hosts(self):
+        return {f"127.0.0.1:{self.server_port}", f"localhost:{self.server_port}"}
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exception(), ConnectionError):      # متصفح قفل الاتصال: ليس خطأ
+            super().handle_error(request, client_address)
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    timeout = 30
+    server_version, sys_version = "ZizoHub", ""
+
+    def log_message(self, *args):
+        pass
+
+    def _send(self, code, body, ctype, csp="default-src 'none'"):
+        self.send_response(code)
+        for k, v in {"Content-Type": ctype + "; charset=utf-8", "Content-Length": str(len(body)), "Cache-Control": "no-store",
+                     "Content-Security-Policy": csp + "; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+                     "Cross-Origin-Resource-Policy": "same-origin"}.items():
+            self.send_header(k, v)
+        if code >= 400:                  # قد يبقى جسم طلب لم يُقرأ
+            self.close_connection = True
+            self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, code, obj):
+        self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json")
+
+    def _guard(self, fn):
+        """Host يمنع DNS rebinding. كل خطأ يرجع رسالة مفهومة، والتفاصيل في hub.log فقط."""
+        try:
+            if self.headers.get("Host") not in self.server.hosts():
+                raise HubError("مرفوض", 403)
+            self.server.last_seen = time.monotonic()
+            fn()
+        except HubError as e:
+            self._json(e.code, {"error": str(e)})
+        except (ConnectionError, TimeoutError):
+            self.close_connection = True
+        except Exception:
+            traceback.print_exc()
+            self._json(500, {"error": "حصل خطأ غير متوقع، ومفيش حاجة اتمسحت. التفاصيل في hub.log جنب بياناتك"})
+
+    def do_GET(self):
+        self._guard(self._get)
+
+    def _get(self):
+        if self.path == "/":
+            nonce = secrets.token_urlsafe(16)
+            with open(os.path.join(APP_DIR, "index.html"), encoding="utf-8") as f:
+                page = f.read().replace("__NONCE__", nonce)
+            self._send(200, page.encode("utf-8"), "text/html",
+                       f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src data:; connect-src 'self'")
+        elif self.path == "/api/state":
+            self._json(200, build_state(self.server.store))
+        elif self.path == "/api/ping":
+            self._json(200, {"app": APP_ID, "version": VERSION, "root": self.server.store.root, "pid": os.getpid(), "window": self.server.window})
+        else:                            # لا يُقدَّم أي ملف بالاسم، فلا مجال لـ path traversal
+            raise HubError("غير موجود", 404)
+
+    def do_POST(self):
+        # الجسم يُقرأ قبل أي رفض، وإلا قطع Windows الاتصال وضاع الرد قبل وصوله
+        length = self.headers.get("Content-Length") or ""
+        self.length = int(length) if length.isdecimal() else None
+        self.raw = self.rfile.read(self.length) if self.length is not None and self.length <= MAX_BODY else b""
+        self._guard(self._post)
+
+    def _post(self):
+        if self.headers.get("Origin") not in {"http://" + h for h in self.server.hosts()}:
+            raise HubError("مرفوض", 403)
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
+            raise HubError("نوع الطلب غير مدعوم", 415)
+        name = self.path.removeprefix("/api/") if self.path.startswith("/api/") else None
+        action, query = ACTIONS.get(name), QUERIES.get(name)
+        if not action and not query:
+            raise HubError("غير موجود", 404)
+        if self.length is None:
+            raise HubError("طلب ناقص", 411)
+        if self.length > MAX_BODY:
+            raise HubError("النص أكبر من المسموح", 413)
+        try:
+            body = json.loads(self.raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            raise HubError("طلب غير مفهوم") from None
+        if not isinstance(body, dict):
+            raise HubError("طلب غير مفهوم")
+        if query:
+            self._json(200, query(self.server.store, body))
+            return
+        action(self.server.store, body)
+        self._json(200, build_state(self.server.store))
+
+
+# ======================================================================
+# التشغيل
+# ======================================================================
+def _running_here(port, root):
+    """بيانات النسخة الشغالة على البورت لو كانت نفس التطبيق ونفس مجلد البيانات، وإلا None."""
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://127.0.0.1:{port}/api/ping", timeout=3) as r:
+            info = json.loads(r.read(4096).decode("utf-8"))
+        return info if info.get("app") == APP_ID and os.path.normcase(info.get("root", "")) == os.path.normcase(root) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def start(store, ports=PORTS, window=False):
+    """يعيد (server, port, other). server=None يعني أن نسخة شغالة بالفعل على port، وother بياناتها."""
+    for port in ports:
+        try:
+            server = Server(port, store, window)
+            return server, server.server_port, None
+        except OSError:
+            if other := _running_here(port, store.root):
+                return None, port, other
+    raise HubError("كل البورتات المتاحة مشغولة")
+
+
+def log_to_file(root):
+    """البرنامج بلا نافذة سوداء ليس له stdout، فتذهب الرسائل إلى hub.log في مجلد البيانات."""
+    if sys.stdout is None:
+        path = os.path.join(root, LOG_FILE)
+        big = os.path.exists(path) and os.path.getsize(path) > 256 * 1024
+        sys.stdout = sys.stderr = open(path, "w" if big else "a", encoding="utf-8", buffering=1)
+
+
+def message_box(text, flags=0x10):
+    ctypes.windll.user32.MessageBoxW(0, text, "Zizo Hub", flags)
+
+
+def arguments(description):
+    ap = argparse.ArgumentParser(description=description)
+    ap.add_argument("--data-dir", "--root", help="مجلد البيانات. الافتراضي: ZIZO_HUB_DATA، ثم config.json، ثم ~/ZizoHub")
+    ap.add_argument("--version", action="version", version=VERSION)
+    return ap
+
+
+def serve_until_idle(server):
+    """وضع المتصفح: لا نعرف متى أُغلقت الصفحة إلا بتوقفها عن السؤال."""
+    def watch():
+        while time.monotonic() - server.last_seen < IDLE_EXIT_S:
+            time.sleep(20)
+        server.shutdown()
+    threading.Thread(target=watch, daemon=True).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    server.server_close()
+
+
+def main(argv=None):
+    ap = arguments("Zizo Hub في المتصفح")
+    ap.add_argument("--port", type=int)
+    ap.add_argument("--no-window", action="store_true", help="سيرفر فقط، بلا فتح المتصفح")
+    args = ap.parse_args(argv)
+    try:
+        store = open_store(data_dir(args.data_dir))
+        log_to_file(store.root)
+        server, port, _ = start(store, [args.port] if args.port else PORTS)
+    except HubError as e:
+        if sys.stdout is None:
+            message_box(f"Zizo Hub ماقدرش يفتح:\n{e}")
+        else:
+            print(e)
+        return 1
+    url = f"http://127.0.0.1:{port}/"
+    if not args.no_window:
+        webbrowser.open(url)
+    if server:
+        print(f"[{_now()}] شغال على {url}", flush=True)
+        serve_until_idle(server)
+        print(f"[{_now()}] اتقفل", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

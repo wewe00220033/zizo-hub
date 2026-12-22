@@ -1,0 +1,13 @@
+name: Idea / فكرة
+description: Suggest something new / اقتراح جديد
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you need to do? / محتاج تعمل إيه؟
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could the app help? / البرنامج يساعدك إزاي؟

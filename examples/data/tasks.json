@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "tasks": [
+    {
+      "id": "T-01",
+      "title": "تجهيز صفحة البداية لموقع المكتبة",
+      "status": "open",
+      "priority": "high",
+      "evidence": "",
+      "created_at": "2026-01-15"
+    },
+    {
+      "id": "T-02",
+      "title": "مراجعة رسائل الخطأ في نموذج التسجيل",
+      "status": "open",
+      "priority": "medium",
+      "evidence": "",
+      "created_at": "2026-01-15"
+    },
+    {
+      "id": "T-03",
+      "title": "نقل الصور لصيغة WebP",
+      "status": "deferred",
+      "priority": "low",
+      "evidence": "مستنيين القرار في حجم الصور",
+      "created_at": "2026-01-15"
+    },
+    {
+      "id": "T-04",
+      "title": "إصلاح ترتيب نتايج البحث",
+      "status": "done",
+      "priority": "high",
+      "evidence": "2026-01-16 — 12 اختبار ناجح، واتجرّب على 3 كلمات بحث",
+      "created_at": "2026-01-15",
+      "done_at": "2026-01-16"
+    },
+    {
+      "id": "T-05",
+      "title": "الرد على رسالة المورّد",
+      "status": "missed",
+      "priority": "medium",
+      "evidence": "",
+      "created_at": "2026-01-15"
+    }
+  ]
+}

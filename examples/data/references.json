@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "verdict_labels": {
+    "borrow": "ناخد الفكرة بس"
+  },
+  "references": [
+    {
+      "id": "REF-01",
+      "date": "2026-01-15",
+      "title": "أدوات نافذة سطح المكتب",
+      "summary": "مقارنة قبل اختيار pywebview",
+      "items": [
+        {
+          "repo": "r0x0r/pywebview",
+          "license": "BSD-3-Clause",
+          "verdict": "نستخدمها"
+        },
+        {
+          "repo": "tauri-apps/tauri",
+          "license": "Apache-2.0 / MIT",
+          "verdict": "borrow"
+        }
+      ]
+    }
+  ]
+}

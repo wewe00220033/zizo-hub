@@ -1,0 +1,131 @@
+# Zizo Hub
+
+[العربية](README.ar.md)
+
+A small Windows app that keeps your tasks, decisions, recipes and project folders in one place on your own computer, and lets AI coding agents (Claude Code, OpenCode, Antigravity, or anything that speaks MCP) read and update them.
+
+Agents can **suggest** a rule about you. Only you can **approve** it, by pressing a button in the app.
+
+The interface is in Arabic (Egyptian). An English interface is wanted: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+![Zizo Hub with example data](docs/screenshot.png)
+
+## What it does
+
+- **Tasks:** open, done, deferred or missed, with priority and evidence of how each was finished.
+- **Memory and decisions:** facts and rules you want agents to follow. Everything an agent proposes waits for your approval, and only approved notes are given to agents by default.
+- **Recipes:** steps that worked once, ready to copy to an agent next time.
+- **Folders:** open a project folder in Explorer or browse its tree. Files are only highlighted, never run.
+- **Review report:** what is open too long, what was missed, what is waiting for you.
+- **MCP connector:** eight tools for agents. It works even when the app window is closed.
+
+No AI inside, no account, no cloud, no telemetry. The app listens on `127.0.0.1` only and makes no outside connections.
+
+## Install
+
+Needs Windows 10 or 11 (64-bit). Microsoft WebView2 is already part of Windows 11.
+
+1. Download `ZizoHub-<version>-windows-x64.zip` from the Releases page and extract it.
+2. Double-click `install.cmd`. It adds Zizo Hub to the Start menu, the desktop and "Installed apps", for your user only.
+
+You can also skip step 2 and run `ZizoHub.exe` directly.
+
+The program is not code-signed, so Windows SmartScreen may warn the first time. If you prefer, build it yourself from this source.
+
+To remove it, use Windows Settings > Apps. Your data stays where it is.
+
+## Connect an agent
+
+Use the full path of `zizo-hub-mcp.exe` in the folder where the program is installed (`%LOCALAPPDATA%\Programs\ZizoHub`).
+
+**Claude Code**
+
+```
+claude mcp add --scope user zizo-hub -- "C:\path\to\zizo-hub-mcp.exe"
+```
+
+**Antigravity** (`~/.gemini/config/mcp_config.json`), and most other clients:
+
+```json
+{ "mcpServers": { "zizo-hub": { "command": "C:\\path\\to\\zizo-hub-mcp.exe", "args": [] } } }
+```
+
+**OpenCode** (`~/.config/opencode/opencode.json`):
+
+```json
+{ "mcp": { "servers": { "zizo-hub": { "type": "local", "command": ["C:\\path\\to\\zizo-hub-mcp.exe"] } } } }
+```
+
+Running from source? Use `python` as the command and the path of `app\hub_mcp.py` as its argument.
+
+| Tool | What it does |
+|---|---|
+| `list_tasks`, `add_task`, `update_task` | Read, add and update tasks |
+| `list_memory` | Approved notes, unless the agent asks for others, which are marked as not approved |
+| `propose_memory` | Suggest a note. It is always saved as pending |
+| `add_recipe` | Save steps that worked |
+| `get_review_report`, `list_paths` | Read only |
+
+There is no tool to approve, archive or delete anything.
+
+## Your data
+
+Plain JSON files in a folder of their own, by default `ZizoHub` in your user folder. To use another folder, pick one of these (the first one found wins):
+
+1. `--data-dir D:\MyHub` when starting the app or the connector
+2. the `ZIZO_HUB_DATA` environment variable
+3. a `config.json` next to the program: `{"data_dir": "D:/MyHub"}`. `install.ps1 -DataDir D:\MyHub` writes it for you, and the app and the connector both read it
+
+| File | Content |
+|---|---|
+| `tasks.json`, `memory_notes.json`, `recipes.json`, `paths.json` | What you see in the app |
+| `references.json` | Optional reading list, edited by hand |
+| `changes.ndjson` | Every change, before and after, and which agent made it. Only ever added to |
+| `backups/` | The previous version of each file, plus the first one of each day |
+| `inbox.md` | Optional. Another program (a voice bot, a script) can drop tasks here for you to accept |
+
+An inbox line looks like this. The code at the end prevents duplicates; the date is optional:
+
+```
+- [ ] Call the supplier — 2026-01-31 09:00 `V-1a2b3c4d`
+```
+
+To use another inbox name, put `{"inbox": "my-inbox.md"}` in `settings.json` in the data folder.
+
+The [examples](examples) folder has made-up data to try.
+
+## Run from source
+
+Python 3.12 or newer, on Windows. The core has no dependencies:
+
+```
+python app/hub.py                              # opens in your browser
+python -m unittest discover tests              # all tests
+```
+
+For the app window: `pip install pywebview`, then `python app/desktop.py`.
+
+To build the program and the zip:
+
+```
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1
+```
+
+## How it is built
+
+| File | Role |
+|---|---|
+| `app/hub.py` | Data, saving, local server. Python standard library only |
+| `app/index.html` | The whole interface, no framework |
+| `app/hub_mcp.py` | The MCP connector |
+| `app/desktop.py` | The window: [pywebview](https://pywebview.flowrl.com) on Microsoft WebView2 |
+
+Each save takes a lock shared by the app and all agents, re-reads the file, changes one item, keeps a backup, and replaces the file in one step.
+
+## Safety limits
+
+The connector cannot approve notes. But an agent that can edit any file on your computer can also edit these JSON files directly. If it changes an approved note, or marks a new one as approved without the approval stamp, the app shows it as pending again. A determined program could forge that stamp. See [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE). Libraries included in the Windows build keep their own licenses, listed in `THIRD_PARTY_LICENSES.txt` in the download.

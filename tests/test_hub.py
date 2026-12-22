@@ -1,0 +1,393 @@
+# -*- coding: utf-8 -*-
+"""اختبارات Zizo Hub على سيرفر HTTP حقيقي وملفات مؤقتة. التشغيل من جذر المشروع: python -m unittest discover tests"""
+import http.client
+import json
+import os
+import shutil
+import socket
+import sys
+import tempfile
+import threading
+import unittest
+from datetime import date, timedelta
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app"))
+import hub  # noqa: E402
+
+INBOX = ("# الوارد\n\n> شرح\n\n- [ ] أحجز موعد — 2026-01-10 08:00 `V-00000001`\n"
+         "- [x] أكلم المورّد — الخميس — 2026-01-09 09:00 `V-00000002`\n- [ ] سطر بلا رقم\n- [ ] مهمة تالتة `V-00000003`\n")
+
+
+def _days_ago(n):
+    return (date.today() - timedelta(days=n)).isoformat()
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.put("tasks.json", {"schema_version": 1, "custom": {"n": 13}, "tasks": [
+            {"id": "T-01", "ref_id": "REF-2026-01-10-01", "title": "قديمة", "status": "done", "priority": "high", "phase": "p", "evidence": "x", "extra": {"k": 1}},
+            {"id": "T-17", "ref_id": "R", "title": "أول مهمة (V-00000001)", "status": "open", "priority": "medium", "phase": "p", "evidence": ""}]})
+        self.put("resume_state.json", {"state": "S", "counts": {"total": 0}, "last_updated": "2026-01-01", "next_step": "مهم"})
+        self.put("paths.json", {"projects": [{"id": "x", "name": "x", "path": self.root}, {"id": "y", "name": "y", "path": self.root + "/nope"}]})
+        self.put("references.json", {"references": []})
+        self.server = hub.Server(0, hub.Store(self.root))
+        self.port = self.server.server_port
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def file(self, name):
+        return os.path.join(self.root, name)
+
+    def put(self, name, value):
+        with open(self.file(name), "w", encoding="utf-8", newline="\n") as f:
+            f.write(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+
+    def raw(self, name):
+        with open(self.file(name), "rb") as f:
+            return f.read()
+
+    def get_json(self, name):
+        return json.loads(self.raw(name))
+
+    def req(self, method, path, body=None, **headers):
+        base = {"Host": f"127.0.0.1:{self.port}"}
+        if method == "POST":
+            base.update({"Origin": f"http://127.0.0.1:{self.port}", "Content-Type": "application/json"})
+        base.update({k.replace("_", "-"): v for k, v in headers.items()})
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            data = body if isinstance(body, (bytes, type(None))) else json.dumps(body).encode()
+            c.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+            for k, v in base.items():
+                if v is not None:
+                    c.putheader(k, v)
+            if data is not None and "Content-Length" not in base:
+                c.putheader("Content-Length", str(len(data)))
+            c.endheaders(data)
+            r = c.getresponse()
+            raw = r.read()
+            return r.status, (json.loads(raw) if "json" in r.headers["Content-Type"] else raw.decode()), r.headers
+        finally:
+            c.close()
+
+    def ok(self, path, body):
+        code, state, _ = self.req("POST", "/api/" + path, body)
+        self.assertEqual(code, 200, state)
+        return state
+
+    def fail(self, path, body, code):
+        got, out, _ = self.req("POST", "/api/" + path, body)
+        self.assertEqual(got, code, out)
+        return out["error"]
+
+    def state(self):
+        return self.req("GET", "/api/state")[1]
+
+
+class Tasks(Base):
+    def test_add_and_update_keep_everything_else(self):
+        s = self.ok("task/add", {"title": "  جديدة ", "priority": "high"})
+        new = s["tasks"][-1]
+        self.assertEqual((new["id"], new["title"], new["status"], new["created_at"]), ("T-18", "جديدة", "open", date.today().isoformat()))
+        s = self.ok("task/update", {"id": "T-18", "rev": new["rev"], "status": "done", "evidence": "تم"})
+        self.assertEqual(s["tasks"][-1]["done_at"], date.today().isoformat())
+        doc = self.get_json("tasks.json")
+        self.assertEqual(doc["custom"], {"n": 13})
+        self.assertEqual(doc["tasks"][0]["extra"], {"k": 1})
+        self.assertNotIn("rev", doc["tasks"][-1])
+        resume = self.get_json("resume_state.json")
+        self.assertEqual(resume["counts"], {"total": 3, "done": 2, "open": 1, "deferred": 0, "missed": 0})
+        self.assertEqual(resume["next_step"], "مهم")
+
+    def test_bad_values_are_rejected_and_file_untouched(self):
+        before, rev = self.raw("tasks.json"), self.state()["tasks"][0]["rev"]
+        for path, body, code in [("task/add", {"title": " "}, 400), ("task/add", {"title": "x" * 501}, 400), ("task/add", {"title": 5}, 400),
+                                 ("task/add", {"title": "x", "priority": ["high"]}, 400), ("task/update", {"id": "T-01", "rev": rev, "status": "deleted"}, 400),
+                                 ("task/update", {"id": "T-99", "rev": rev}, 404), ("task/update", {"id": "T-01"}, 412)]:
+            self.fail(path, body, code)
+        self.assertEqual(self.raw("tasks.json"), before)
+
+    def test_edit_made_by_another_program_is_never_overwritten(self):
+        rev = self.state()["tasks"][0]["rev"]
+        doc = self.get_json("tasks.json")
+        doc["tasks"][0]["title"] = "عدّلها محرر تاني"
+        doc["tasks"].append({"id": "T-30", "title": "من محرر", "status": "open"})
+        self.put("tasks.json", doc)
+        self.assertIn("من برّه", self.fail("task/update", {"id": "T-01", "rev": rev, "title": "كلامي"}, 412))
+        s = self.ok("task/add", {"title": "جديدة"})
+        self.assertEqual([t["title"] for t in s["tasks"]], ["عدّلها محرر تاني", "أول مهمة (V-00000001)", "من محرر", "جديدة"])
+        self.assertEqual(s["tasks"][-1]["id"], "T-31")
+
+    def test_edit_landing_in_the_middle_of_a_save_is_kept(self):
+        real, hits = hub.Store._backup, []
+
+        def backup(store, name):
+            real(store, name)
+            if name == "tasks.json" and not hits:
+                hits.append(1)
+                doc = self.get_json(name)
+                doc["tasks"].append({"id": "T-40", "title": "وصلت أثناء الحفظ", "status": "open"})
+                self.put(name, doc)
+        with mock.patch.object(hub.Store, "_backup", backup):
+            s = self.ok("task/add", {"title": "جديدة"})
+        self.assertEqual([t["id"] for t in s["tasks"]], ["T-01", "T-17", "T-40", "T-41"])
+
+    def test_parallel_saves_lose_nothing(self):
+        ts = [threading.Thread(target=self.ok, args=("task/add", {"title": f"م{i}"})) for i in range(12)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        tasks = self.get_json("tasks.json")["tasks"]
+        self.assertEqual(len(tasks), 14)
+        self.assertEqual(len({t["id"] for t in tasks}), 14)
+
+
+class Saving(Base):
+    def test_failed_save_leaves_original_and_no_temp_files(self):
+        before = self.raw("tasks.json")
+        with mock.patch.object(hub.os, "fsync", side_effect=OSError("disk")), mock.patch("traceback.print_exc"):
+            self.fail("task/add", {"title": "x"}, 500)
+        with mock.patch.object(hub.os, "replace", side_effect=PermissionError), mock.patch.object(hub.Store, "_backup"), mock.patch.object(hub.time, "sleep"):
+            self.fail("task/add", {"title": "x"}, 503)
+        self.assertEqual(self.raw("tasks.json"), before)
+        self.assertFalse([f for f in os.listdir(self.root) if f.endswith(".tmp") or f == "changes.ndjson"])
+
+    def test_backups_and_append_only_history(self):
+        first = self.raw("tasks.json")
+        self.ok("task/add", {"title": "أ"})
+        second = self.raw("tasks.json")
+        self.ok("task/add", {"title": "ب"})
+        self.assertEqual(self.raw(f"backups/{date.today().isoformat()}/tasks.json"), first)
+        self.assertEqual(self.raw("backups/tasks.json.bak"), second)
+        log = [json.loads(x) for x in self.raw("changes.ndjson").decode().splitlines()]
+        self.assertEqual([x["after"]["title"] for x in log if x["action"] == "task_add"], ["أ", "ب"])
+
+    def test_broken_file_is_reported_and_never_overwritten(self):
+        self.put("tasks.json", '{"tasks": [\n oops')
+        s = self.state()
+        self.assertIn("tasks.json", s["errors"][0])
+        self.fail("task/add", {"title": "x"}, 500)
+        self.assertEqual(self.raw("tasks.json"), '{"tasks": [\n oops'.encode())
+
+    def test_reading_creates_nothing(self):
+        files = sorted(os.listdir(self.root))
+        self.state()
+        self.req("GET", "/")
+        self.assertEqual(sorted(os.listdir(self.root)), files)
+
+    def test_read_only_files_cannot_be_written(self):
+        with self.assertRaises(hub.HubError):
+            self.server.store.change("references.json", "x", lambda d: d.update(a=1) or [("a", None, 1)])
+        with self.assertRaises(hub.HubError):
+            self.server.store._write("../evil.json", {}, None)
+        self.assertFalse(os.path.exists(os.path.join(os.path.dirname(self.root), "evil.json")))
+
+
+class Inbox(Base):
+    def test_merge_without_duplicates_and_without_touching_the_inbox_file(self):
+        self.put(hub.INBOX_FILE, INBOX)
+        before = self.raw(hub.INBOX_FILE)
+        self.assertEqual([v["id"] for v in self.state()["inbox"]], ["V-00000002", "V-00000003"])      # الأولى ضمّها محرر
+        s = self.ok("inbox/merge", {"ids": ["V-00000002", "V-00000003", "V-00000001"]})
+        self.assertEqual([(t["title"], t["status"], t.get("inbox_id"), t["created"]) for t in s["tasks"][2:]],
+                         [("أكلم المورّد — الخميس", "done", "V-00000002", "2026-01-09"), ("مهمة تالتة", "open", "V-00000003", date.today().isoformat())])
+        self.assertEqual(s["inbox"], [])
+        self.fail("inbox/merge", {"ids": ["V-00000003"]}, 409)
+        self.assertEqual(self.raw(hub.INBOX_FILE), before)
+
+    def test_missing_file_is_fine(self):
+        self.assertEqual(self.state()["inbox"], [])
+
+    def test_name_comes_from_settings_and_stays_inside_the_data_folder(self):
+        self.put("settings.json", {"inbox": "وارد البوت.md"})
+        self.put("وارد البوت.md", INBOX)
+        self.assertEqual(len(self.state()["inbox"]), 2)
+        for bad in ("../x.md", "C:\\x.md", "a/b.md", "", "..", 5, None):
+            self.put("settings.json", {"inbox": bad})
+            s = self.state()
+            self.assertEqual((s["inbox"], len(s["errors"])), ([], 1), bad)
+
+
+class PathList(Base):
+    def test_add_archive_restore(self):
+        folder = os.path.join(self.root, "مشروعي")
+        os.mkdir(folder)
+        s = self.ok("path/add", {"path": f'"{folder}"', "tags": "بايثون, ويب"})
+        new = s["paths"]["projects"][-1]
+        self.assertEqual((new["id"], new["name"], new["tags"], new["exists"], new["dir"]), ("P-001", "مشروعي", ["بايثون", "ويب"], True, True))
+        self.assertIn("موجود قبل كده", self.fail("path/add", {"path": folder.upper() + "\\"}, 409))
+        self.assertEqual(self.req("POST", "/api/tree", {"id": "P-001"})[0], 200)
+        old = self.ok("path/archive", {"id": "P-001", "rev": new["rev"]})["paths"]["projects"][-1]
+        self.assertEqual(old["archived_at"], date.today().isoformat())
+        self.assertEqual(self.req("POST", "/api/tree", {"id": "P-001"})[0], 403)      # المؤرشف لا يُفتح
+        self.ok("path/restore", {"id": "P-001", "rev": old["rev"]})
+        self.assertEqual(self.req("POST", "/api/tree", {"id": "P-001"})[0], 200)
+        self.assertTrue(os.path.isdir(folder))
+        saved = self.get_json("paths.json")["projects"]
+        self.assertEqual((len(saved), "rev" in saved[-1], "exists" in saved[-1]), (3, False, False))
+
+    def test_bad_paths_are_refused(self):
+        before = self.raw("paths.json")
+        for path in ("", "relative", "//server/share", "\\\\server\\share", "C:nope", self.root + "\\مش موجود", 5):
+            self.fail("path/add", {"path": path}, 400)
+        self.assertEqual(self.raw("paths.json"), before)
+
+
+class Memory(Base):
+    def note(self, **kw):
+        return self.ok("note/add", {"category": "decisions", "text": "قرار", "source": "owner_direct", **kw})["notes"][-1]
+
+    def test_only_the_approve_button_approves(self):
+        n = self.note()
+        self.assertEqual((n["state"], self.state()["memory_markdown"]), ("pending", ""))
+        n = self.ok("note/approve", {"id": n["id"], "rev": n["rev"]})["notes"][0]
+        self.assertEqual((n["state"], n["approved_at"]), ("approved", date.today().isoformat()))
+        self.assertIn("- قرار (M-001)", self.state()["memory_markdown"])
+
+    def test_untrusted_source_needs_explicit_confirmation(self):
+        for source in ("agent", "external"):
+            self.fail("note/add", {"category": "about", "text": "x", "source": source, "approve": True}, 409)
+            n = self.note(source=source)
+            self.fail("note/approve", {"id": n["id"], "rev": n["rev"]}, 409)
+            done = self.ok("note/approve", {"id": n["id"], "rev": n["rev"], "confirm_untrusted": True})["notes"][-1]
+            self.assertEqual(done["state"], "approved")
+
+    def test_approval_written_into_the_file_by_someone_else_does_not_count(self):
+        n = self.note(approve=True)
+        self.assertEqual(n["state"], "approved")
+        doc = self.get_json("memory_notes.json")
+        doc["notes"][0]["text"] = "اتغيّر من برّه"
+        doc["notes"].append({"id": "M-009", "category": "about", "text": "وكيل كتبها", "source": "owner_direct", "status": "approved"})
+        self.put("memory_notes.json", doc)
+        s = self.state()
+        self.assertEqual([(x["state"], x["tampered"]) for x in s["notes"]], [("pending", True)] * 2)
+        self.assertEqual(s["memory_markdown"], "")
+
+    def test_editing(self):
+        n = self.note(approve=True)
+        body = {"id": n["id"], "category": "decisions", "text": "معدّل", "source": "owner_direct"}
+        n = self.ok("note/update", {**body, "rev": n["rev"], "approve": True})["notes"][0]
+        self.assertEqual((n["text"], n["state"]), ("معدّل", "approved"))
+        n = self.ok("note/update", {**body, "rev": n["rev"]})["notes"][0]
+        self.assertEqual(n["state"], "pending")
+
+    def test_archive_replace_restore_never_delete(self):
+        n = self.note(approve=True)
+        s = self.ok("note/archive", {"id": n["id"], "rev": n["rev"], "category": "decisions", "text": "الجديد", "source": "owner_direct", "approve": True})
+        old, new = s["notes"]
+        self.assertEqual((old["state"], old["text"], old["replaced_by"], old["archived_at"]), ("archived", "قرار", "M-002", date.today().isoformat()))
+        self.assertEqual((new["state"], new["replaces"]), ("approved", "M-001"))
+        self.fail("note/approve", {"id": "M-001", "rev": old["rev"]}, 409)
+        back = self.ok("note/restore", {"id": "M-001", "rev": old["rev"]})["notes"][0]
+        self.assertEqual(back["state"], "pending")
+        self.assertFalse([a for a in hub.ACTIONS if "delete" in a or "remove" in a])
+
+    def test_failed_replace_changes_nothing(self):
+        n = self.note(approve=True)
+        before = self.raw("memory_notes.json")
+        self.fail("note/archive", {"id": n["id"], "rev": n["rev"], "category": "decisions", "text": "", "source": "owner_direct"}, 400)
+        self.assertEqual(self.raw("memory_notes.json"), before)
+
+
+class Recipes(Base):
+    def test_life_cycle(self):
+        r = self.ok("recipe/add", {"title": "نشر", "category": "", "steps": ["أ", " ", "ب"]})["recipes"][0]
+        self.assertEqual((r["id"], r["category"], r["steps"], r["last_verified"]), ("R-001", "عام", ["أ", "ب"], None))
+        r = self.ok("recipe/verify", {"id": r["id"], "rev": r["rev"]})["recipes"][0]
+        self.assertEqual(r["last_verified"], date.today().isoformat())
+        r = self.ok("recipe/archive", {"id": r["id"], "rev": r["rev"]})["recipes"][0]
+        r = self.ok("recipe/restore", {"id": r["id"], "rev": r["rev"]})["recipes"][0]
+        self.assertIsNone(r["archived_at"])
+        self.fail("recipe/add", {"title": "x", "steps": [" "]}, 400)
+
+
+class Report(Base):
+    def test_counts_and_stale_boundary(self):
+        self.put("tasks.json", {"tasks": [
+            {"id": "T-01", "title": "عند الحد", "status": "open", "created_at": _days_ago(3)}, {"id": "T-02", "title": "عدّت", "status": "open", "created_at": _days_ago(4)},
+            {"id": "T-03", "title": "من المرجع", "status": "open", "ref_id": f"REF-{_days_ago(9)}-01"}, {"id": "T-04", "title": "رجعت", "status": "open", "created_at": _days_ago(30), "reopened_at": _days_ago(1)},
+            {"id": "T-05", "title": "بلا تاريخ", "status": "open"}, {"id": "T-06", "title": "خلصت", "status": "done", "done_at": _days_ago(6)},
+            {"id": "T-07", "title": "خلصت زمان", "status": "done", "done_at": _days_ago(7)}, {"id": "T-08", "title": "ضاعت", "status": "missed"}]})
+        self.ok("note/add", {"category": "lessons", "text": "درس", "source": "agent"})
+        r = self.state()["report"]
+        self.assertEqual(r["tasks"]["stale"], ["T-02", "T-03"])
+        self.assertEqual(r["tasks"]["recent_done"], ["T-06"])
+        self.assertEqual((r["counts"]["open"], r["counts"]["done"], r["counts"]["missed"], r["counts"]["pending_notes"]), (5, 2, 1, 1))
+        for part in ("مفتوح من أكتر من 3 أيام (2)", "منسي (1)", "- M-001 · درس", "(من 9 يوم)"):
+            self.assertIn(part, r["text"])
+
+    def test_paths_say_if_they_exist(self):
+        self.assertEqual([p["exists"] for p in self.state()["paths"]["projects"]], [True, False])
+
+
+class Security(Base):
+    def test_listens_on_loopback_only(self):
+        self.assertEqual(self.server.server_address[0], "127.0.0.1")
+
+    def test_foreign_host_and_origin_are_refused(self):
+        before = self.raw("tasks.json")
+        for host in ("evil.com", f"evil.com:{self.port}", "127.0.0.1", None):
+            for method, path in (("GET", "/api/state"), ("GET", "/"), ("POST", "/api/task/add")):
+                self.assertEqual(self.req(method, path, {"title": "x"} if method == "POST" else None, Host=host)[0], 403, (host, path))
+        for origin in ("http://evil.com", "null", f"https://127.0.0.1:{self.port}", "http://127.0.0.1:1", None):
+            self.assertEqual(self.req("POST", "/api/task/add", {"title": "x"}, Origin=origin)[0], 403, origin)
+        self.assertEqual(self.raw("tasks.json"), before)
+
+    def test_refusal_always_reaches_the_browser(self):
+        for i in range(150):             # رفض قبل قراءة الجسم كان يقطع الاتصال أحياناً
+            self.assertEqual(self.req("POST", "/api/task/add", {"title": "x" * i * 50}, Origin="null")[0], 403)
+
+    def test_simple_form_posts_and_bad_bodies_are_refused(self):
+        self.assertEqual(self.req("POST", "/api/task/add", {"title": "x"}, Content_Type="text/plain")[0], 415)
+        self.assertEqual(self.req("POST", "/api/task/add", b"[1]")[0], 400)
+        self.assertEqual(self.req("POST", "/api/task/add", b"\xff")[0], 400)
+        self.assertEqual(self.req("POST", "/api/task/add", b"", **{"Content-Length": str(hub.MAX_BODY + 1)})[0], 413)
+        self.assertEqual(self.req("POST", "/api/nope", {})[0], 404)
+
+    def test_no_file_can_be_requested(self):
+        for path in ("/../tasks.json", "/tasks.json", "/%2e%2e/tasks.json", "/app/hub.py", "/api/../tasks.json", "//tasks.json", "/index.html", "/api/state/../../x"):
+            self.assertEqual(self.req("GET", path)[0], 404, path)
+
+    def test_page_is_locked_down_and_has_no_outside_resources(self):
+        code, page, headers = self.req("GET", "/")
+        csp = headers["Content-Security-Policy"]
+        self.assertEqual(code, 200)
+        self.assertNotIn("__NONCE__", page)
+        self.assertNotIn("unsafe", csp)
+        self.assertIn("default-src 'none'", csp)
+        self.assertNotEqual(csp, self.req("GET", "/")[2]["Content-Security-Policy"])
+        for bad in ('src="http', "@import", "url(http", ".innerHTML", "insertAdjacentHTML", "eval("):
+            self.assertNotIn(bad, page)
+
+
+class Start(Base):
+    def test_dropped_connection_is_not_logged_but_real_errors_are(self):
+        for error, logged in ((ConnectionResetError(), False), (ValueError("x"), True)):
+            with mock.patch.object(hub.ThreadingHTTPServer, "handle_error") as log:
+                try:
+                    raise error
+                except Exception:
+                    self.server.handle_error(None, None)
+            self.assertEqual(log.called, logged)
+
+    def test_second_launch_finds_the_first(self):
+        self.assertEqual(hub.start(self.server.store, [self.port])[:2], (None, self.port))
+
+    def test_port_used_by_another_program_is_skipped(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen()
+            with mock.patch.object(hub, "_running_here", return_value=None):
+                server, port, _ = hub.start(self.server.store, [s.getsockname()[1], 0])
+            server.server_close()
+            self.assertNotIn(port, (0, s.getsockname()[1]))
+
+    def test_another_folder_is_not_mistaken_for_this_one(self):
+        self.assertIsNone(hub._running_here(self.port, self.root + "x"))
+
+
+if __name__ == "__main__":
+    unittest.main()

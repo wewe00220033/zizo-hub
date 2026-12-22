@@ -1,0 +1,31 @@
+# Your data must never be committed
+/config.json
+/app/config.json
+/data/
+/backups/
+*.ndjson
+*.bak
+*.tmp
+*.log
+.hub.lock
+/tasks.json
+/memory_notes.json
+/recipes.json
+/paths.json
+/references.json
+/resume_state.json
+/settings.json
+/*inbox*.md
+.env*
+*.pem
+*.key
+
+# Build and tools
+/build/
+/dist/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.vscode/
+.idea/
