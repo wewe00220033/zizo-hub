@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.0 - 2026-12-22
+
+- A new look with depth: cards on a soft background, thin borders, light shadows and glass menus, in both the dark and the light theme.
+- Each kind of button has its own look and icon: gold for the main action, blue to start, green to finish or approve, quiet for the rest. Archive turns red only under the pointer.
+- Short, soft motion (about 0.2 seconds): the selected section slides, cards move to their new place, a circle pops when its state changes, progress bars grow, and windows, menus and branches open and close gently. An outside update sends one light pulse.
+- No motion at all when animations are turned off in Windows.
+- The circle for "in progress" is half filled with a turning ring, and "not started" is a plain empty circle.
+- A finished branch shows its start hour and its end hour, not only the end.
+- The narrow window shows more of the list: search and filters share one line, and the states are circles with their counts.
+- The title bar and the scroll bar match the app's theme (title bar colours need Windows 11).
+- No new files, no libraries, and the data files did not change.
+
 ## 1.5.0 - 2026-12-22
 
 - "Working on it now": a new state for tasks and branches. Every task and branch has a circle: dashed for not started, half filled and turning for in progress, a check mark for done.

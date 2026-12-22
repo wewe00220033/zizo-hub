@@ -19,5 +19,5 @@ body:
     id: version
     attributes:
       label: Zizo Hub and Windows version / الإصدار
-      placeholder: 1.5.0, Windows 11
+      placeholder: 1.6.0, Windows 11
     validations: { required: true }

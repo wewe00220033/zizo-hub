@@ -71,6 +71,14 @@ def raise_window(pid, wait_s=15):
     return True
 
 
+def paint_bar(dark):
+    """شريط العنوان بلون الصفحة نفسها بدل لون Windows. الألوان متاحة من Windows 11، والأقدم يرفضها ويسيب شكله العادي."""
+    hwnd, dark = window_of(os.getpid()), bool(dark)
+    back, ink = (0x14100E, 0xEFF3F4) if dark else (0xF5F3F3, 0x231D1B)      # 0xBBGGRR، ونفس --bg و--text في index.html
+    for attribute, value in ((20, dark), (34, back), (35, back), (36, ink)):  # الوضع الغامق، الحد، الخلفية، الكلام
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(wintypes.HWND(hwnd), attribute, ctypes.byref(ctypes.c_int(value)), 4)
+
+
 def show(url):
     """يعود عند إغلاق النافذة."""
     import webview                       # متأخر عمداً: الضغطة التانية لا تحتاجه، فترد فوراً
@@ -82,8 +90,9 @@ def show(url):
             window.native.webview.CoreWebView2.Settings.AreDefaultContextMenusEnabled = True
         window.native.Invoke(Action(on))
     webview.settings["ALLOW_FILE_URLS"] = False
-    window = webview.create_window(TITLE, url, width=1180, height=820, min_size=(420, 560), background_color="#17191e", text_select=True, zoomable=True)
+    window = webview.create_window(TITLE, url, width=1180, height=820, min_size=(420, 560), background_color="#0e1014", text_select=True, zoomable=True)
     window.events.loaded += allow_right_click
+    window.expose(paint_bar)             # الصفحة تناديها عند الفتح، وعند التبديل بين الفاتح والغامق
     webview.start(gui="edgechromium", private_mode=False, icon=os.path.join(hub.APP_DIR, "hub.ico"),
                   storage_path=os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "ZizoHub", "WebView2"))
 
