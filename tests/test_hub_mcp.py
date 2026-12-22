@@ -139,10 +139,51 @@ class TaskTools(McpBase):
         c, before = self.client(), self.raw("tasks.json")
         for name, args in (("add_task", {}), ("add_task", {"title": " "}), ("add_task", {"title": 5}), ("add_task", {"title": "x", "status": "done"}),
                            ("update_task", {"id": "T-01"}), ("update_task", {"id": "T-99", "status": "done"}), ("update_task", {"id": "T-01", "status": "deleted"}),
-                           ("add_recipe", {"title": "x", "category": "y", "steps": "سطر"}), ("add_recipe", {"title": "x", "category": "y", "steps": [1]})):
+                           ("add_recipe", {"title": "x", "category": "y", "steps": "سطر"}), ("add_recipe", {"title": "x", "category": "y", "steps": [1]}),
+                           ("add_task", {"title": "x", "remove_item": {"list": "notes", "id": "N-1"}}), ("update_task", {"id": "T-01", "add_notes": ["x"]})):
             self.assertTrue(c.tool(name, **args)[0], (name, args))
         self.assertEqual(self.raw("tasks.json"), before)
         self.assertFalse(os.path.exists(self.file("recipes.json")))
+
+    def test_tested_needs_proof(self):
+        c = self.client()
+        done = self.good(c, "update_task", id="T-17", status="done")
+        self.assertEqual((done["updated"]["tested"], "tested=true" in done["next"]), (False, True))
+        before = self.raw("tasks.json")
+        for args in ({"tested": True}, {"tested": True, "note": "x"}, {"tested": "true", "evidence": "x"}, {"status": "open", "tested": True, "evidence": "x"}):
+            self.assertTrue(c.tool("update_task", id="T-17", **args)[0], args)
+        self.assertEqual(self.raw("tasks.json"), before)
+        got = self.good(c, "update_task", id="T-17", tested=True, evidence="12 اختبار ناجح")
+        self.assertEqual((got["updated"]["tested"], "next" in got), (True, False))
+        self.assertEqual([t["id"] for t in self.good(c, "list_tasks", status="tested")["tasks"]], ["T-17"])
+        self.assertEqual([(t["id"], t["tested"]) for t in self.good(c, "list_tasks", status="done")["tasks"]], [("T-01", "unknown"), ("T-17", True)])
+        self.assertIn("متجرّب 1", self.good(c, "get_review_report"))
+
+    def test_collection_links_and_notes_carry_the_agent_name(self):
+        c = self.client(name="OpenCode")
+        new = self.good(c, "add_task", title="اجمع 4 مواقع", target_count=4, entries=["أ"], links=[{"url": "https://example.com"}], note="ابدأ بالعربي")["added"]
+        self.assertEqual((new["progress"], new["entries"], new["links"]), ({"done": 1, "target": 4, "percent": 25}, ["أ"], [{"url": "https://example.com"}]))
+        got = self.good(c, "update_task", id=new["id"], entries=["ب", "أ"], note="لقيت موقع تاني")["updated"]
+        self.assertEqual((got["progress"]["percent"], [(n["text"], n["by"]) for n in got["notes"]]), (50, [("ابدأ بالعربي", "OpenCode"), ("لقيت موقع تاني", "OpenCode")]))
+        listed = self.good(c, "list_tasks", query="لقيت موقع")["tasks"][0]
+        self.assertEqual((listed["notes"], "entries" in listed), (2, False))
+        self.assertEqual(self.good(c, "list_tasks", id=new["id"])["tasks"][0]["entries"], ["أ", "ب"])
+        for args in ({"target_count": "4"}, {"target_count": 0}, {"target_count": True}, {"entries": "x"}, {"links": ["https://example.com"]}, {"links": [{"url": "https://t:k@example.com"}]}):
+            self.assertTrue(c.tool("update_task", id=new["id"], **args)[0], args)
+        self.assertTrue(c.tool("list_tasks", id="T-99")[0])
+
+    def test_sections_are_chosen_by_name_and_only_the_owner_makes_them(self):
+        c = self.client()
+        self.assertIn("المالك يضيفها", c.tool("add_task", title="x", section="بوتات")[1])
+        self.ok("list/add", {"list": "sections", "name": "بوتات"})
+        self.ok("list/add", {"list": "types", "name": "إصلاح"})
+        new = self.good(c, "add_task", title="x", section="بوتات", type="اصلاح")["added"]
+        self.assertEqual((new["section"], new["type"], self.get_json("tasks.json")["tasks"][-1]["section"]), ("بوتات", "إصلاح", "S-01"))
+        got = self.good(c, "list_tasks", section="بوتات")
+        self.assertEqual(([t["id"] for t in got["tasks"]], got["sections"], got["types"]), ([new["id"]], ["بوتات"], ["إصلاح"]))
+        self.assertIn("بوتات", c.tool("update_task", id=new["id"], section="مواقع")[1])
+        used = {fn for fn, *_ in hub_mcp.TOOLS.values()}
+        self.assertFalse(used & {hub.list_add, *(f for k, f in hub.ACTIONS.items() if k.startswith("list/"))})
 
     def test_broken_file_is_reported_not_overwritten(self):
         self.put("tasks.json", "{oops")

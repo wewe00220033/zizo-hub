@@ -32,15 +32,16 @@ from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import PureWindowsPath
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 PROGRAM_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else APP_DIR
 APP_ID = "zizo-hub"
 PORTS = range(8377, 8387)
 MAX_BODY = 256 * 1024
-IDLE_EXIT_S = 15 * 60          # الصفحة تسأل كل 30 ثانية؛ لو اتقفلت، السيرفر يقفل نفسه
+IDLE_EXIT_S = 15 * 60          # الصفحة تسأل باستمرار؛ لو اتقفلت، السيرفر يقفل نفسه
 STALE_DAYS = 3
 RECENT_DAYS = 7
+SYNC_FULL_S = 30               # حتى لو الملفات ثابتة: مسار اتنقل، أو يوم جديد بدأ
 
 LOCK_FILE, LOG_FILE = ".hub.lock", "hub.log"
 INBOX_FILE = "inbox.md"         # يتغيّر من settings.json في مجلد البيانات: {"inbox": "اسم.md"}
@@ -54,12 +55,18 @@ EMPTY = {                       # ملفات اختيارية. tasks.json ليس
 }
 
 TASK_STATUS = {"open": "مفتوح", "done": "خالص", "deferred": "مؤجل", "missed": "منسي"}
+TASK_STATE = {"open": "مفتوح", "tested": "خالص ومتجرّب", "untested": "خالص وما اتجرّبش", "done": "خالص (مش متحدد)", "deferred": "مؤجل", "missed": "منسي"}
 PRIORITY = {"high": "عالية", "medium": "متوسطة", "low": "منخفضة"}
 CATEGORIES = {"about": "عنك", "preferences": "تفضيلات", "people": "أشخاص",
               "routines": "روتين", "decisions": "قرارات", "lessons": "دروس وأخطاء"}
 SOURCES = {"owner_direct": "كلامي المباشر", "voice_confirmed": "فويس وأكّدته",
            "agent": "اقتراح وكيل", "agent_proposed": "اقتراح وكيل من الوسيط", "external": "موقع أو إيميل أو ملف"}
 TRUSTED = ("owner_direct", "voice_confirmed")
+
+LISTS = {"sections": "S", "types": "K"}                 # قوائم يعملها المستخدم، محفوظة في tasks.json
+TASK_LISTS = {"section": "sections", "type": "types"}
+TASK_ITEMS = {"entries": "E", "links": "L", "notes": "N"}
+MAX_ITEMS = 2000                # بنود المهمة الواحدة، وأكبر هدف لمهمة تجميع
 
 PATH_GROUPS = ("projects", "tools_and_skills")
 TREE_LIMIT = 200
@@ -70,6 +77,8 @@ _INBOX_ID = re.compile(r"\b[A-Z]{1,8}-[0-9a-f]{8}\b")
 _INBOX_LINE = re.compile(r"^\s*- \[([ xX])\]\s+(.*?)(?:\s+—\s+(\d{4}-\d{2}-\d{2}) \d{2}:\d{2})?\s+`([A-Z]{1,8}-[0-9a-f]{8})`\s*$")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _LOCAL_PATH = re.compile(r"[A-Za-z]:[\\/]")          # لا مسارات نسبية ولا شبكة
+_WEB_LINK = re.compile(r"https?://[^\s/?#]\S*", re.I)
+_LINK_SECRET = re.compile(r"https?://[^\s/?#]*@", re.I)  # https://user:token@site
 _reserved = getattr(os.path, "isreserved", None) or (lambda p: p != p.rstrip(" .") or PureWindowsPath(p).is_reserved())
 
 
@@ -107,6 +116,14 @@ def _text(value, label, limit, required=True):
         raise HubError(f"{label} فاضي")
     if len(value) > limit:
         raise HubError(f"{label} أطول من {limit} حرف")
+    return value
+
+
+def _number(value, label, top):
+    if value in (None, ""):
+        return None
+    if type(value) is not int or not 1 <= value <= top:
+        raise HubError(f"{label}: اكتب رقم صحيح من 1 لـ {top}")
     return value
 
 
@@ -154,6 +171,22 @@ class Store:
         if not isinstance(doc, dict):
             raise HubError(f"الملف {name} شكله غير متوقع", 500)
         return doc, hashlib.sha256(raw).digest()
+
+    def stamp(self):
+        """وقت تعديل وحجم كل ملف تظهر بياناته في الصفحة. رخيصة، فتُسأل كل كام ثانية."""
+        names = ["tasks.json", *EMPTY]
+        try:
+            names.append(inbox_name(self))
+        except HubError:
+            pass
+        out = [_today()]
+        for name in names:
+            try:
+                st = os.stat(self._path(name))
+                out.append((name, st.st_mtime_ns, st.st_size))
+            except OSError:
+                out.append(name)
+        return out
 
     def _backup(self, name):
         """آخر نسخة قبل الحفظ (.bak)، ونسخة أول اليوم التي لا تُستبدل."""
@@ -287,11 +320,11 @@ def _items(doc, key, name):
     return items
 
 
-def _pick(items, body):
+def _pick(items, body, check=True):
     """البند المطلوب، بشرط أن المستخدم كان يرى أحدث نسخة منه."""
     for it in items:
         if it.get("id") == body.get("id"):
-            if _rev(it) != body.get("rev"):
+            if check and _rev(it) != body.get("rev"):
                 raise HubError("البند ده اتعدّل من برّه التطبيق. حدّثت لك الصفحة، راجعه وجرّب تاني", 412)
             return it
     raise HubError("البند مش موجود", 404)
@@ -333,6 +366,117 @@ def _set_status(task, status):
     task["done_at"] = _today() if status == "done" else None
     if status == "open":
         task["reopened_at"] = _today()
+    if status == "done":
+        task["tested"] = False           # القفل وحده لا يعني أنها اتجرّبت
+    else:
+        task.pop("tested", None)
+
+
+def task_state(task):
+    """المهام المقفولة قبل 1.3 بلا علامة tested، فتظهر «مش متحدد» ولا نخمّن."""
+    if task.get("status") != "done":
+        return task.get("status")
+    return "tested" if task.get("tested") is True else "untested" if task.get("tested") is False else "done"
+
+
+def task_items(task, key, live=True):
+    items = task.get(key)
+    return [x for x in items if isinstance(x, dict) and not (live and x.get("removed_at"))] if isinstance(items, list) else []
+
+
+def task_progress(task):
+    """يُحسب وقت العرض ولا يُحفظ، فلا يختلف أبداً عن عدد البنود."""
+    target = task.get("target_count")
+    if type(target) is not int or target < 1:
+        return None
+    done = len(task_items(task, "entries"))
+    return {"done": done, "target": target, "percent": min(100, done * 100 // target)}
+
+
+def user_list(doc, key):
+    return _items(doc, key, "tasks.json") if key in doc else []
+
+
+def _item_fields(key, value):
+    if key == "entries":                 # البند الفاضي = «واحد كمان» في العدّ
+        return {"text": _text(value, "البند", 1000, required=False)}
+    if key == "notes":
+        return {"text": _text(value, "الملاحظة", 4000)}
+    if not isinstance(value, dict):
+        raise HubError("الرابط: قيمة غير صحيحة")
+    url = _text(value.get("url"), "الرابط", 2000)
+    if _LINK_SECRET.match(url):
+        raise HubError("الرابط ده جواه اسم مستخدم أو توكن قبل علامة @. شيلهم الأول")
+    if not _WEB_LINK.fullmatch(url) and (not _LOCAL_PATH.match(url) or "\n" in url):
+        raise HubError("الرابط لازم يبدأ بـ https:// أو يكون مسار كامل زي C:\\Projects\\app")
+    return {"url": url, "label": _text(value.get("label"), "اسم الرابط", 200, required=False)}
+
+
+def _add_items(task, key, values, by):
+    if not isinstance(values, list) or not 1 <= len(values) <= 200:
+        raise HubError("ابعت من بند واحد لـ 200 بند في المرة")
+    items = task_items(task, key, live=False)
+    if len(items) != len(task.get(key) or []):       # كتبها حد باليد بشكل تاني: لا نحفظ فوقها
+        raise HubError(f"خانة {key} في {task.get('id')} مكتوبة في الملف بشكل غير متوقع. صلّحها الأول", 500)
+    seen = {_same(x) for x in task_items(task, key)}
+    added = 0
+    for value in values:
+        item = _item_fields(key, value)
+        if _same(item) and _same(item) in seen:
+            continue                     # المكرر لا يزوّد العدّ
+        seen.add(_same(item))
+        items.append({"id": _next_id(items, TASK_ITEMS[key], 1), **item, "at": _now(), **({"by": by} if by else {})})
+        added += 1
+    if not added:
+        raise HubError("ده متضاف قبل كده", 409)
+    if len(items) > MAX_ITEMS:
+        raise HubError(f"المهمة الواحدة بتاخد {MAX_ITEMS} بند بالكتير")
+    task[key] = items
+
+
+def _same(item):
+    return str(item.get("url") or item.get("text") or "").strip().casefold()
+
+
+def _mark_item(task, ref, removed):
+    """الشيل يخفي البند ويخرجه من العدّ، ويمكن ترجيعه."""
+    key = _choice(ref.get("list") if isinstance(ref, dict) else None, TASK_ITEMS, "البند")
+    item = next((x for x in task_items(task, key, live=False) if x.get("id") == ref.get("id")), None)
+    if item is None:
+        raise HubError("البند مش موجود", 404)
+    if removed:
+        item["removed_at"] = _now()
+    else:
+        item.pop("removed_at", None)
+
+
+def _task_fields(doc, task, body, by):
+    """الحقول الاختيارية، مشتركة بين الإضافة والتعديل. الفاضي منها لا يُكتب في الملف."""
+    new = {}
+    for field, key in TASK_LISTS.items():
+        if field in body:
+            value = body[field] or None
+            found = next((x for x in user_list(doc, key) if value and x.get("id") == value), None)
+            if value and (not found or (found.get("archived_at") and task.get(field) != value)):
+                raise HubError("القسم أو النوع ده مش موجود في القايمة")
+            new[field] = value
+    if "target_count" in body:
+        new["target_count"] = _number(body["target_count"], "الهدف", MAX_ITEMS)
+    for field, value in new.items():
+        if value is None:
+            task.pop(field, None)
+        else:
+            task[field] = value
+    for key in TASK_ITEMS:
+        if "add_" + key in body:
+            _add_items(task, key, body["add_" + key], by)
+    if "remove_item" in body:
+        _mark_item(task, body["remove_item"], True)
+    if "restore_item" in body:
+        _mark_item(task, body["restore_item"], False)
+
+
+ITEM_KEYS = {*("add_" + k for k in TASK_ITEMS), "remove_item", "restore_item"}
 
 
 def task_add(store, body):
@@ -342,6 +486,7 @@ def task_add(store, body):
     def fn(doc):
         tasks = _items(doc, "tasks", "tasks.json")
         task = {"id": _next_id(tasks, "T", 2), "title": title, "status": "open", "priority": priority, "evidence": "", "created_at": _today()}
+        _task_fields(doc, task, body, store.by)
         tasks.append(task)
         doc["updated_at"] = _today()
         return [(task["id"], None, _copy(task))]
@@ -351,8 +496,11 @@ def task_add(store, body):
 
 
 def task_update(store, body):
+    only_items = set(body) & ITEM_KEYS and set(body) <= ITEM_KEYS | {"id", "rev"}
+
     def fn(doc):
-        task = _pick(_items(doc, "tasks", "tasks.json"), body)
+        # إضافة بند أو ملاحظة لا تكتب فوق كلام حد، فلا ترفضها لأن وكيلاً عدّل المهمة قبلها بلحظة
+        task = _pick(_items(doc, "tasks", "tasks.json"), body, check=not only_items)
         before = _copy(task)
         if "title" in body:
             task["title"] = _text(body["title"], "المهمة", 500)
@@ -362,6 +510,13 @@ def task_update(store, body):
             task["evidence"] = _text(body["evidence"], "الدليل", 4000, required=False)
         if "status" in body:
             _set_status(task, _choice(body["status"], TASK_STATUS, "الحالة"))
+        if "tested" in body:
+            if type(body["tested"]) is not bool:
+                raise HubError("اتجرّبت ولا لأ: قيمة غير صحيحة")
+            if task.get("status") != "done":
+                raise HubError("علّم المهمة «خالص» الأول، وبعدها حدّد اتجرّبت ولا لأ")
+            task["tested"] = body["tested"]
+        _task_fields(doc, task, body, store.by)
         if task == before:
             return []
         doc["updated_at"] = task["updated_at"] = _today()
@@ -371,11 +526,50 @@ def task_update(store, body):
     return diff[0][2] if diff else None
 
 
-def inbox_tasks(store, tasks_doc):
-    """مهام كتبها برنامج خارجي في ملف الوارد ولم تُضم بعد. الملف نفسه للقراءة فقط هنا."""
+def _list_name(items, body, me=None):
+    name = _text(body.get("name"), "الاسم", 60)
+    same = next((x for x in items if x is not me and str(x.get("name")).strip().casefold() == name.casefold()), None)
+    if same:
+        raise HubError(f"«{same['name']}» موجود قبل كده" + (" في الأرشيف" if same.get("archived_at") else ""), 409)
+    return name
+
+
+def list_add(store, body):
+    key = _choice(body.get("list"), LISTS, "القايمة")
+
+    def fn(doc):
+        doc.setdefault(key, [])
+        items = user_list(doc, key)
+        item = {"id": _next_id(items, LISTS[key], 2), "name": _list_name(items, body), "created_at": _today()}
+        items.append(item)
+        return [(item["id"], None, _copy(item))]
+    return store.change("tasks.json", key + "_add", fn)[0][2]
+
+
+def _list_change(action, apply):
+    def run(store, body):
+        key = _choice(body.get("list"), LISTS, "القايمة")
+
+        def fn(doc):
+            items = user_list(doc, key)
+            item = _pick(items, body)
+            before = _copy(item)
+            apply(items, item, body)
+            return [(item["id"], before, _copy(item))] if item != before else []
+        store.change("tasks.json", f"{key}_{action}", fn)
+    return run
+
+
+def inbox_name(store):
     name = store._read("settings.json")[0].get("inbox", INBOX_FILE)
     if not isinstance(name, str) or not name.strip(" .") or re.search(r'[\\/:*?"<>|]', name):
         raise HubError("settings.json: قيمة inbox لازم تكون اسم ملف بس", 500)
+    return name
+
+
+def inbox_tasks(store, tasks_doc):
+    """مهام كتبها برنامج خارجي في ملف الوارد ولم تُضم بعد. الملف نفسه للقراءة فقط هنا."""
+    name = inbox_name(store)
     try:
         with open(store._path(name), encoding="utf-8-sig") as f:
             lines = f.read().splitlines()
@@ -406,7 +600,7 @@ def inbox_merge(store, body):
                 task = {"id": _next_id(tasks, "T", 2), "title": v["text"][:500], "status": "done" if v["checked"] else "open", "priority": "medium",
                         "evidence": v["text"] if len(v["text"]) > 500 else "", "inbox_id": v["id"], "created_at": v["date"] or _today()}
                 if v["checked"]:
-                    task["done_at"] = _today()
+                    task.update(done_at=_today(), tested=False)
                 tasks.append(task)
                 diff.append((task["id"], None, _copy(task)))
         if not diff:
@@ -612,6 +806,10 @@ def _path_archive(archived):
 
 ACTIONS = {
     "task/add": task_add, "task/update": task_update, "inbox/merge": inbox_merge,
+    "list/add": list_add,
+    "list/rename": _list_change("rename", lambda items, x, b: x.update(name=_list_name(items, b, x))),
+    "list/archive": _list_change("archive", lambda items, x, b: x.update(archived_at=_today())),
+    "list/restore": _list_change("restore", lambda items, x, b: x.pop("archived_at", None)),
     "note/add": note_add, "note/update": note_update, "note/approve": note_approve,
     "note/archive": note_archive, "note/restore": note_restore,
     "recipe/add": recipe_add,
@@ -716,24 +914,28 @@ def build_report(tasks, notes, inbox):
     stale = [t for t in by["open"] if (_days_since(_created(t)) or 0) > STALE_DAYS]
     recent = [t for t in by["done"] if t.get("done_at") and _days_since(t["done_at"]) is not None and _days_since(t["done_at"]) < RECENT_DAYS]
     pending = [n for n in notes if note_status(n) == "pending"]
-    counts = {"total": len(tasks), **{s: len(v) for s, v in by.items()}, "stale": len(stale), "recent_done": len(recent),
+    kind = {k: [t for t in by["done"] if task_state(t) == k] for k in ("tested", "untested", "done")}
+    counts = {"total": len(tasks), **{s: len(v) for s, v in by.items()},
+              "tested": len(kind["tested"]), "untested": len(kind["untested"]), "unmarked": len(kind["done"]), "stale": len(stale), "recent_done": len(recent),
               "pending_notes": len(pending), "inbox": len(inbox)}
 
     def rows(title, items, line):
         return [f"## {title} ({len(items)})"] + ([line(x) for x in items] or ["- مفيش"]) + [""]
 
     def one(t):
-        return f"- {t.get('id')} · {t.get('title')}"
+        p = task_progress(t)
+        return f"- {t.get('id')} · {t.get('title')}" + (f" ({p['done']} من {p['target']}، {p['percent']}%)" if p else "")
     text = [f"# تقرير المراجعة — {_now()}",
-            f"مفتوح {counts['open']} · خالص {counts['done']} · مؤجل {counts['deferred']} · منسي {counts['missed']} · الإجمالي {counts['total']}", ""]
+            f"مفتوح {counts['open']} · خالص {counts['done']} (متجرّب {counts['tested']}، ما اتجرّبش {counts['untested']}، مش متحدد {counts['unmarked']}) · مؤجل {counts['deferred']} · منسي {counts['missed']} · الإجمالي {counts['total']}", ""]
     text += rows(f"مفتوح من أكتر من {STALE_DAYS} أيام", stale, lambda t: f"{one(t)} (من {_days_since(_created(t))} يوم)")
+    text += rows("خالص وما اتجرّبش", kind["untested"], one)
     text += rows("مفتوح", by["open"], one)
     text += rows("منسي", by["missed"], one)
     text += rows("مؤجل", by["deferred"], one)
-    text += rows(f"خلص آخر {RECENT_DAYS} أيام", recent, one)
+    text += rows(f"خلص آخر {RECENT_DAYS} أيام", recent, lambda t: f"{one(t)} — {TASK_STATE[task_state(t)]}")
     text += rows("ذاكرة مستنية اعتمادك", pending, lambda n: f"- {n.get('id')} · {str(n.get('text')).splitlines()[0][:160] if n.get('text') else ''}")
     text += rows("مهام وصلت ولسه ماتضمتش", inbox, lambda v: f"- {v['id']} · {v['text']}")
-    ids = {"stale": stale, "open": by["open"], "missed": by["missed"], "deferred": by["deferred"], "recent_done": recent}
+    ids = {"stale": stale, "open": by["open"], "missed": by["missed"], "deferred": by["deferred"], "recent_done": recent, "untested": kind["untested"]}
     return {"counts": counts, "tasks": {k: [t.get("id") for t in v] for k, v in ids.items()},
             "pending_notes": [n.get("id") for n in pending], "text": "\n".join(text).strip() + "\n"}
 
@@ -759,15 +961,23 @@ def build_state(store):
         except HubError as e:
             errors.append(str(e))
             inbox = []
+        lists = {}
+        for key in LISTS:
+            try:
+                lists[key] = [{**x, "rev": _rev(x)} for x in user_list(tasks_doc, key)]
+            except HubError as e:
+                errors.append(str(e))
+                lists[key] = []
     for it in _all_paths(paths):
         it["rev"] = _rev(it)
         if isinstance(it.get("path"), str):
             it["exists"], it["dir"] = os.path.exists(it["path"]), os.path.isdir(it["path"])
     state = {
         "app": VERSION, "today": _today(), "root": store.root.replace("\\", "/"), "errors": errors, "inbox": inbox,
-        "labels": {"status": TASK_STATUS, "priority": PRIORITY, "category": CATEGORIES, "source": SOURCES},
-        "trusted": TRUSTED, "stale_days": STALE_DAYS, "recent_days": RECENT_DAYS,
-        "tasks": [{**t, "rev": _rev(t), "created": _created(t), "age": _days_since(_created(t))} for t in tasks],
+        "labels": {"status": TASK_STATUS, "state": TASK_STATE, "priority": PRIORITY, "category": CATEGORIES, "source": SOURCES},
+        "trusted": TRUSTED, "stale_days": STALE_DAYS, "recent_days": RECENT_DAYS, **lists,
+        "tasks": [{**t, **{k: task_items(t, k, live=False) for k in TASK_ITEMS}, "rev": _rev(t), "state": task_state(t), "progress": task_progress(t),
+                   "created": _created(t), "age": _days_since(_created(t))} for t in tasks],
         "notes": [{**n, "rev": _rev(n), "state": note_status(n),
                    "tampered": n.get("status") == "approved" and note_status(n) != "approved"} for n in notes],
         "recipes": [{**r, "rev": _rev(r)} for r in recipes],
@@ -788,6 +998,7 @@ class Server(ThreadingHTTPServer):
     def __init__(self, port, store, window=False):
         self.store, self.window = store, window
         self.last_seen = time.monotonic()
+        self.synced = (None, None, 0)
         super().__init__(("127.0.0.1", port), Handler)
 
     def server_bind(self):
@@ -797,6 +1008,16 @@ class Server(ThreadingHTTPServer):
 
     def hosts(self):
         return {f"127.0.0.1:{self.server_port}", f"localhost:{self.server_port}"}
+
+    def sync(self, since):
+        """الصفحة تسأل كل كام ثانية: فيه جديد بعد النسخة اللي عندي؟ لو الملفات ثابتة لا نقرأها أصلاً."""
+        stamp = self.store.stamp()       # قبل القراءة: تعديل يصل أثناءها يظهر في السؤال التالي
+        known, version, until = self.synced
+        if known == stamp and version == since and time.monotonic() < until:
+            return {"changed": False}
+        state = build_state(self.store)
+        self.synced = (stamp, state["version"], time.monotonic() + SYNC_FULL_S)
+        return {"changed": False} if state["version"] == since else {"changed": True, "state": state}
 
     def handle_error(self, request, client_address):
         if not isinstance(sys.exception(), ConnectionError):      # متصفح قفل الاتصال: ليس خطأ
@@ -854,6 +1075,8 @@ class Handler(BaseHTTPRequestHandler):
                        f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src data:; connect-src 'self'")
         elif self.path == "/api/state":
             self._json(200, build_state(self.server.store))
+        elif self.path.partition("?")[0] == "/api/sync":
+            self._json(200, self.server.sync(self.path.partition("?since=")[2]))
         elif self.path == "/api/ping":
             self._json(200, {"app": APP_ID, "version": VERSION, "root": self.server.store.root, "pid": os.getpid(), "window": self.server.window})
         else:                            # لا يُقدَّم أي ملف بالاسم، فلا مجال لـ path traversal

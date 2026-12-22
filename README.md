@@ -12,7 +12,11 @@ The interface is in Arabic (Egyptian). An English interface is wanted: see [CONT
 
 ## What it does
 
-- **Tasks:** open, done, deferred or missed, with priority and evidence of how each was finished.
+- **Tasks:** open, deferred, missed, or done. "Done" comes in two kinds: **done and tested**, and **done but not tested**. An agent cannot mark a task as tested without writing what it tried.
+- **Collection tasks:** set a target such as "20 sites", add items one by one, and the progress bar fills itself.
+- **Sections and types:** make your own lists and filter by them. Each task can also hold several links and dated notes.
+- **Quick add:** `Ctrl+K` adds a task or closes one from anywhere in the app.
+- **Live updates:** when an agent adds or changes something, it appears within seconds and lights up briefly.
 - **Memory and decisions:** facts and rules you want agents to follow. Everything an agent proposes waits for your approval, and only approved notes are given to agents by default.
 - **Recipes:** steps that worked once, ready to copy to an agent next time.
 - **Folders:** open a project folder in Explorer or browse its tree. Files are only highlighted, never run.
@@ -60,7 +64,7 @@ Running from source? Use `python` as the command and the path of `app\hub_mcp.py
 
 | Tool | What it does |
 |---|---|
-| `list_tasks`, `add_task`, `update_task` | Read, add and update tasks |
+| `list_tasks`, `add_task`, `update_task` | Read, add and update tasks, with their notes, links and collected items |
 | `list_memory` | Approved notes, unless the agent asks for others, which are marked as not approved |
 | `propose_memory` | Suggest a note. It is always saved as pending |
 | `add_recipe` | Save steps that worked |
@@ -125,6 +129,10 @@ Each save takes a lock shared by the app and all agents, re-reads the file, chan
 ## Safety limits
 
 The connector cannot approve notes. But an agent that can edit any file on your computer can also edit these JSON files directly. If it changes an approved note, or marks a new one as approved without the approval stamp, the app shows it as pending again. A determined program could forge that stamp. See [SECURITY.md](SECURITY.md).
+
+## Roadmap
+
+Ideas, relations between items, and a mind map come next. See [ROADMAP.md](ROADMAP.md).
 
 ## License
 

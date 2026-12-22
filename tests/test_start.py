@@ -90,7 +90,7 @@ class Examples(Temp):
         state = hub.build_state(hub.open_store(root))
         self.assertEqual(state["errors"], [])
         self.assertEqual([n["state"] for n in state["notes"]], ["approved", "approved", "pending"])
-        self.assertEqual((len(state["tasks"]), len(state["recipes"]), len(state["inbox"])), (5, 1, 1))
+        self.assertEqual((len(state["tasks"]), len(state["recipes"]), len(state["inbox"])), (7, 1, 1))
 
 
 class DataDir(Temp):

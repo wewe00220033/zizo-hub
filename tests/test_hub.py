@@ -145,6 +145,188 @@ class Tasks(Base):
         self.assertEqual(len({t["id"] for t in tasks}), 14)
 
 
+class Tested(Base):
+    """المبدأ: «خالص» وحدها لا تعني أنه اتجرّب."""
+
+    def update(self, **body):
+        rev = next(t["rev"] for t in self.state()["tasks"] if t["id"] == "T-17")
+        return next(t for t in self.ok("task/update", {"id": "T-17", "rev": rev, **body})["tasks"] if t["id"] == "T-17")
+
+    def test_closing_is_untested_until_someone_says_so(self):
+        self.assertEqual(self.update(status="done")["state"], "untested")
+        self.assertEqual(self.update(tested=True)["state"], "tested")
+        self.assertEqual(self.update(status="done")["state"], "tested")      # نفس الحالة تاني: لا تمسح العلامة
+        self.assertEqual(self.update(tested=False)["state"], "untested")
+        self.assertEqual(self.update(status="done", tested=True)["state"], "tested")
+        self.assertEqual(self.update(status="open")["state"], "open")
+        self.assertNotIn("tested", self.get_json("tasks.json")["tasks"][1])
+        self.assertEqual(self.update(status="done")["state"], "untested")
+
+    def test_only_a_finished_task_can_be_tested(self):
+        before, rev = self.raw("tasks.json"), self.state()["tasks"][1]["rev"]
+        for body, code in (({"tested": True}, 400), ({"status": "deferred", "tested": True}, 400), ({"status": "done", "tested": "yes"}, 400), ({"status": "done", "tested": 1}, 400)):
+            self.fail("task/update", {"id": "T-17", "rev": rev, **body}, code)
+        self.assertEqual(self.raw("tasks.json"), before)
+
+    def test_old_finished_tasks_are_left_undecided(self):
+        s = self.state()
+        self.assertEqual((s["tasks"][0]["state"], s["report"]["counts"]["unmarked"], s["report"]["counts"]["done"]), ("done", 1, 1))
+        s = self.ok("task/update", {"id": "T-01", "rev": s["tasks"][0]["rev"], "title": "اسم جديد"})
+        self.assertEqual(s["tasks"][0]["state"], "done")
+        self.assertNotIn("tested", self.get_json("tasks.json")["tasks"][0])
+
+    def test_report_separates_them(self):
+        self.update(status="done")
+        r = self.state()["report"]
+        self.assertEqual((r["counts"]["tested"], r["counts"]["untested"], r["tasks"]["untested"]), (0, 1, ["T-17"]))
+        for part in ("متجرّب 0، ما اتجرّبش 1، مش متحدد 1", "## خالص وما اتجرّبش (1)", "T-17 · أول مهمة (V-00000001) — خالص وما اتجرّبش"):
+            self.assertIn(part, r["text"])
+
+
+class Lists(Base):
+    def item(self, state, key="sections"):
+        return state[key][-1]
+
+    def test_life_cycle(self):
+        x = self.item(self.ok("list/add", {"list": "sections", "name": " بوتات "}))
+        self.assertEqual((x["id"], x["name"]), ("S-01", "بوتات"))
+        self.assertEqual(self.item(self.ok("list/add", {"list": "types", "name": "بحث"}), "types")["id"], "K-01")
+        s = self.ok("task/add", {"title": "في قسم", "section": "S-01", "type": "K-01"})
+        self.assertEqual((s["tasks"][-1]["section"], s["tasks"][-1]["type"]), ("S-01", "K-01"))
+        x = self.item(self.ok("list/rename", {"list": "sections", "id": "S-01", "rev": x["rev"], "name": "بوتات تليجرام"}))
+        x = self.item(self.ok("list/archive", {"list": "sections", "id": "S-01", "rev": x["rev"]}))
+        self.fail("task/add", {"title": "x", "section": "S-01"}, 400)
+        task = self.state()["tasks"][-1]                                     # المهمة القديمة تحتفظ بقسمها المؤرشف
+        task = self.ok("task/update", {"id": task["id"], "rev": task["rev"], "section": "S-01", "title": "لسه في قسمها"})["tasks"][-1]
+        self.assertEqual((task["section"], task["title"]), ("S-01", "لسه في قسمها"))
+        self.ok("list/restore", {"list": "sections", "id": "S-01", "rev": x["rev"]})
+        task = self.ok("task/update", {"id": task["id"], "rev": task["rev"], "section": ""})["tasks"][-1]
+        self.assertNotIn("section", self.get_json("tasks.json")["tasks"][-1])
+        saved = self.get_json("tasks.json")
+        self.assertEqual((saved["custom"], "rev" in saved["sections"][0]), ({"n": 13}, False))
+
+    def test_bad_values_change_nothing(self):
+        x = self.item(self.ok("list/add", {"list": "sections", "name": "Bots"}))
+        before = self.raw("tasks.json")
+        for path, body, code in [("list/add", {"list": "sections", "name": "bots"}, 409), ("list/add", {"list": "sections", "name": " "}, 400), ("list/add", {"list": "tasks", "name": "x"}, 400),
+                                 ("list/add", {"list": ["sections"], "name": "x"}, 400), ("list/rename", {"list": "sections", "id": "S-01", "rev": "old", "name": "x"}, 412),
+                                 ("list/archive", {"list": "types", "id": "S-01", "rev": x["rev"]}, 404), ("task/add", {"title": "x", "section": "S-99"}, 400), ("task/add", {"title": "x", "type": "S-01"}, 400)]:
+            self.fail(path, body, code)
+        self.assertEqual(self.raw("tasks.json"), before)
+
+    def test_broken_list_is_reported_and_tasks_still_show(self):
+        self.put("tasks.json", {"sections": "x", "tasks": [{"id": "T-01", "title": "a", "status": "open"}]})
+        s = self.state()
+        self.assertEqual((len(s["tasks"]), s["sections"], len(s["errors"])), (1, [], 1))
+
+
+class TaskItems(Base):
+    def add(self, **body):
+        return self.ok("task/add", {"title": "تجميع", **body})["tasks"][-1]
+
+    def test_progress_follows_the_entries_and_stops_at_100(self):
+        t = self.add(target_count=4)
+        self.assertEqual(t["progress"], {"done": 0, "target": 4, "percent": 0})
+        t = self.ok("task/update", {"id": t["id"], "add_entries": ["أ", "ب", " أ ", ""]})["tasks"][-1]
+        self.assertEqual((t["progress"]["done"], t["progress"]["percent"]), (3, 75))      # المكرر لا يُحسب، والفاضي = واحد كمان
+        self.assertIn("متضاف", self.fail("task/update", {"id": t["id"], "add_entries": ["ب"]}, 409))
+        t = self.ok("task/update", {"id": t["id"], "add_entries": ["", "", ""]})["tasks"][-1]
+        self.assertEqual((t["progress"]["done"], t["progress"]["percent"], t["status"]), (6, 100, "open"))
+        self.assertIn("(6 من 4، 100%)", self.state()["report"]["text"])
+        t = self.ok("task/update", {"id": t["id"], "rev": t["rev"], "target_count": None})["tasks"][-1]
+        self.assertEqual((t["progress"], len(t["entries"])), (None, 6))
+        self.assertNotIn("progress", self.get_json("tasks.json")["tasks"][-1])
+
+    def test_removed_item_leaves_the_count_and_can_come_back(self):
+        t = self.add(target_count=2, add_entries=["أ", "ب"])
+        t = self.ok("task/update", {"id": t["id"], "remove_item": {"list": "entries", "id": "E-1"}})["tasks"][-1]
+        self.assertEqual((t["progress"]["percent"], t["entries"][0]["text"], bool(t["entries"][0]["removed_at"])), (50, "أ", True))
+        t = self.ok("task/update", {"id": t["id"], "restore_item": {"list": "entries", "id": "E-1"}})["tasks"][-1]
+        self.assertEqual(t["progress"]["percent"], 100)
+        self.fail("task/update", {"id": t["id"], "remove_item": {"list": "entries", "id": "E-9"}}, 404)
+        self.fail("task/update", {"id": t["id"], "remove_item": {"list": "title", "id": "E-1"}}, 400)
+        self.fail("task/update", {"id": t["id"], "remove_item": "E-1"}, 400)
+
+    def test_links_and_notes(self):
+        t = self.add(add_links=[{"url": "https://example.com/a?b=1", "label": "الموقع"}, {"url": "C:\\Projects\\app"}], add_notes=["المشكلة 403 مش 402"])
+        self.assertEqual([(x["id"], x["url"], x["label"]) for x in t["links"]], [("L-1", "https://example.com/a?b=1", "الموقع"), ("L-2", "C:\\Projects\\app", "")])
+        self.assertEqual(t["notes"][0]["text"], "المشكلة 403 مش 402")
+        before = self.raw("tasks.json")
+        for url in ("javascript:alert(1)", "file:///C:/x", "ftp://x", "example.com", "https://", "https://a b", "", "\\\\server\\x", "C:\\a\nb", None, 5):
+            self.fail("task/update", {"id": t["id"], "add_links": [{"url": url}]}, 400)
+        for url in ("https://user:abc@github.com/x.git", "https://abc@github.com/x.git"):
+            self.assertIn("توكن", self.fail("task/update", {"id": t["id"], "add_links": [{"url": url}]}, 400))
+        for body in ({"add_links": ["https://example.com"]}, {"add_links": {}}, {"add_notes": [""]}, {"add_notes": []}, {"add_entries": ["x"] * 201}, {"add_entries": "x"}, {"add_entries": [5]}):
+            self.fail("task/update", {"id": t["id"], **body}, 400)
+        self.assertEqual(self.raw("tasks.json"), before)
+
+    def test_bad_targets(self):
+        for target in (0, -1, 2001, 1.5, "20", True, [5]):
+            self.fail("task/add", {"title": "x", "target_count": target}, 400)
+
+    def test_adding_an_item_never_waits_for_the_latest_copy_but_fields_do(self):
+        t = self.add()
+        self.ok("task/update", {"id": t["id"], "rev": t["rev"], "title": "وكيل غيّرها"})
+        got = self.ok("task/update", {"id": t["id"], "rev": t["rev"], "add_notes": ["ملاحظتي"]})["tasks"][-1]
+        self.assertEqual((got["title"], got["notes"][0]["text"]), ("وكيل غيّرها", "ملاحظتي"))
+        self.fail("task/update", {"id": t["id"], "rev": t["rev"], "add_notes": ["x"], "title": "كلامي"}, 412)
+
+    def test_items_written_by_hand_in_another_shape_are_not_lost(self):
+        doc = self.get_json("tasks.json")
+        doc["tasks"][1]["notes"] = ["كتبها حد باليد"]
+        self.put("tasks.json", doc)
+        self.assertEqual(self.state()["tasks"][1]["notes"], [])
+        self.fail("task/update", {"id": "T-17", "add_notes": ["جديدة"]}, 500)
+        self.assertEqual(self.get_json("tasks.json")["tasks"][1]["notes"], ["كتبها حد باليد"])
+
+    def test_untouched_tasks_keep_their_exact_shape(self):
+        before = self.get_json("tasks.json")["tasks"]
+        self.add(target_count=3, add_entries=["x"])
+        self.assertEqual(self.get_json("tasks.json")["tasks"][:2], before)
+
+
+class Sync(Base):
+    def sync(self, since=""):
+        return self.req("GET", "/api/sync?since=" + since)[1]
+
+    def test_answers_only_when_something_changed(self):
+        first = self.sync()
+        version = first["state"]["version"]
+        self.assertEqual((first["changed"], version), (True, self.state()["version"]))
+        with mock.patch.object(hub, "build_state", side_effect=AssertionError("قرأ الملفات بلا داعٍ")):
+            self.assertEqual(self.sync(version), {"changed": False})
+        hub.task_add(hub.Store(self.root), {"title": "من وكيل"})             # برنامج تاني كتب في الملف
+        got = self.sync(version)
+        self.assertEqual((got["changed"], got["state"]["tasks"][-1]["title"]), (True, "من وكيل"))
+        self.assertEqual(self.sync(got["state"]["version"]), {"changed": False})
+        self.assertTrue(self.sync("نسخة قديمة".encode().hex())["changed"])
+
+    def test_sees_every_file_that_shows_on_the_page(self):
+        self.put("settings.json", {"inbox": "وارد.md"})
+        version = self.sync()["state"]["version"]
+        for change in (lambda: self.put("وارد.md", INBOX), lambda: self.put("references.json", {"references": [{"id": "R1", "title": "x"}]}),
+                       lambda: self.put("memory_notes.json", {"notes": []}), lambda: self.put("paths.json", {"projects": []}), lambda: self.put("settings.json", {})):
+            change()
+            got = self.sync(version)
+            if got["changed"]:
+                version = got["state"]["version"]
+            self.assertEqual(version, self.state()["version"])
+
+    def test_checks_everything_again_after_a_while_even_if_files_are_the_same(self):
+        self.put("paths.json", {"projects": [{"id": "x", "path": self.file("مشروع")}]})
+        version = self.sync()["state"]["version"]
+        os.mkdir(self.file("مشروع"))
+        self.assertFalse(self.sync(version)["changed"])
+        self.server.synced = (*self.server.synced[:2], 0)
+        self.assertTrue(self.sync(version)["state"]["paths"]["projects"][0]["exists"])
+
+    def test_is_refused_from_other_sites_and_writes_nothing(self):
+        files = sorted(os.listdir(self.root))
+        self.assertEqual(self.req("GET", "/api/sync?since=", Host="evil.com")[0], 403)
+        self.sync()
+        self.assertEqual(sorted(os.listdir(self.root)), files)
+
+
 class Saving(Base):
     def test_failed_save_leaves_original_and_no_temp_files(self):
         before = self.raw("tasks.json")

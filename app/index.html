@@ -56,7 +56,7 @@ h2 { margin: 28px 0 10px; font-size: 16px; }
 .search svg { position: absolute; inset-inline-start: 11px; top: 11px; color: var(--muted); }
 .search input[type="search"] { padding-inline-start: 38px; }
 input:placeholder-shown, textarea:placeholder-shown { direction: rtl; }
-input[type="text"], input[type="search"], select, textarea { width: 100%; min-height: 40px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+input[type="text"], input[type="search"], input[type="number"], select, textarea { width: 100%; min-height: 40px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
 textarea { min-height: 104px; resize: vertical; line-height: 1.7; }
 ::placeholder { color: var(--muted); opacity: 1; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -64,6 +64,9 @@ textarea { min-height: 104px; resize: vertical; line-height: 1.7; }
 .chip:hover { color: var(--text); border-color: var(--muted); }
 .chip[aria-pressed="true"] { border-color: var(--text); background: var(--text); color: var(--bg); }
 .chip i { display: inline-block; font-style: normal; opacity: .75; margin-inline-start: 5px; }
+
+.kbd { margin-inline-start: auto; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; font-size: 11.5px; line-height: 19px; direction: ltr; }
+.filters select { width: auto; min-width: 128px; min-height: 34px; padding: 3px 10px; }
 
 .quick { display: flex; gap: 8px; margin-bottom: 16px; }
 .quick select { width: 118px; flex: none; }
@@ -73,6 +76,16 @@ textarea { min-height: 104px; resize: vertical; line-height: 1.7; }
 .row + .row { border-top: 1px solid var(--line); }
 .row .t { overflow-wrap: anywhere; white-space: pre-wrap; text-align: right; }
 .row.is-done .t { color: var(--muted); }
+.flash { animation: flash 1.8s ease-out; }
+@keyframes flash { from, 35% { background: color-mix(in srgb, var(--accent) 26%, transparent); } }
+.prog { display: flex; align-items: center; gap: 10px; max-width: 360px; margin-top: 6px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+progress { appearance: none; flex: 1; width: 100%; min-width: 90px; height: 7px; border: 0; border-radius: 9px; background: var(--raised); overflow: hidden; }
+progress::-webkit-progress-bar { background: var(--raised); }
+progress::-webkit-progress-value { border-radius: 9px; background: var(--open); }
+progress::-moz-progress-bar { background: var(--open); }
+.links { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; font-size: 13.5px; }
+.links > * { overflow-wrap: anywhere; }
+.linkish { padding: 0; border: 0; background: none; color: var(--open); text-align: start; text-decoration: underline; }
 .meta { display: flex; flex-wrap: wrap; gap: 3px 12px; margin-top: 3px; color: var(--muted); font-size: 13px; }
 .meta .warn { color: var(--missed); }
 .meta .hi { color: var(--accent); }
@@ -81,11 +94,14 @@ textarea { min-height: 104px; resize: vertical; line-height: 1.7; }
 .tick { display: grid; place-items: center; width: 24px; height: 24px; margin-top: 1px; padding: 0; border: 2px solid var(--muted); border-radius: 50%; background: none; color: transparent; }
 .tick svg { width: 14px; height: 14px; stroke-width: 3; }
 .tick:hover { border-color: var(--done); color: var(--done); }
-.tick.done { border-color: var(--done); background: var(--done); color: var(--panel); }
+.tick.done { color: var(--muted); }
+.tick.tested { border-color: var(--done); background: var(--done); color: var(--panel); }
+.tick.untested { border-color: var(--accent); color: var(--accent); }
 .tick.deferred { border-color: var(--deferred); border-style: dashed; }
 .tick.missed { border-color: var(--missed); }
 details.ev { margin-top: 5px; font-size: 13.5px; color: var(--muted); }
 details.ev summary { width: max-content; cursor: pointer; }
+details.ev summary::marker { color: var(--muted); }
 details.ev div { margin-top: 4px; padding: 8px 11px; border-radius: 8px; background: var(--bg); overflow-wrap: anywhere; white-space: pre-wrap; }
 .empty { padding: 38px 20px; text-align: center; color: var(--muted); }
 .empty b { display: block; margin-bottom: 3px; color: var(--text); font-size: 16px; }
@@ -100,7 +116,8 @@ details.ev div { margin-top: 4px; padding: 8px 11px; border-radius: 8px; backgro
 
 .tag { display: inline-block; padding: 0 9px; border: 1px solid var(--line); border-radius: 20px; font-size: 12.5px; line-height: 22px; color: var(--muted); white-space: nowrap; }
 .tag.approved { color: var(--done); border-color: currentColor; }
-.tag.pending { color: var(--accent); border-color: currentColor; }
+.tag.tested { color: var(--done); border-color: currentColor; }
+.tag.untested, .tag.pending { color: var(--accent); border-color: currentColor; }
 .tag.risk { color: var(--missed); border-color: currentColor; }
 .steps { margin: 9px 0 0; padding-inline-start: 22px; }
 .steps li { margin-bottom: 4px; overflow-wrap: anywhere; }
@@ -128,7 +145,7 @@ span.twig { padding-inline-start: 34px; }
 .stat { padding: 13px 16px; background: var(--panel); }
 .stat strong { display: block; font-size: 27px; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .stat span { color: var(--muted); font-size: 13.5px; }
-.stat.open strong { color: var(--open); } .stat.done strong { color: var(--done); }
+.stat.open strong { color: var(--open); } .stat.tested strong { color: var(--done); } .stat.untested strong { color: var(--accent); }
 .stat.deferred strong { color: var(--deferred); } .stat.missed strong { color: var(--missed); }
 
 dialog { width: min(560px, calc(100vw - 28px)); max-height: calc(100vh - 40px); padding: 22px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
@@ -137,10 +154,27 @@ dialog h2 { margin: 0 0 14px; font-size: 18px; }
 .field { display: block; margin-bottom: 13px; }
 .field > span { display: block; margin-bottom: 4px; font-size: 13.5px; color: var(--muted); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.two.wide { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 12px; }
+.short-text { min-height: 66px; }
 .err { margin: 0 0 12px; color: var(--missed); }
-.dlg-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.part { margin-bottom: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.part h3 { display: flex; align-items: center; gap: 12px; margin: 0 0 6px; font-size: 14.5px; }
+.part h3 .prog { flex: 1; margin: 0; font-weight: 400; }
+.items { max-height: 190px; margin: 0 0 8px; padding: 0; overflow-y: auto; list-style: none; }
+.items li { display: flex; align-items: flex-start; gap: 6px; padding: 3px 0; }
+.items li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.items .meta { display: inline-flex; margin: 0; margin-inline-start: 10px; font-size: 12.5px; }
+.items .gone > div { color: var(--muted); text-decoration: line-through; }
+.adder { display: flex; gap: 8px; }
+.adder input { flex: 1; min-width: 0; }
+.adder .short { flex: 0 1 34%; }
+.hit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); }
+.hit > div { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+dialog.top { margin-top: 9vh; }
+.dlg-acts { display: flex; flex-wrap: wrap; gap: 8px; position: sticky; bottom: -22px; margin: 6px -22px -22px; padding: 12px 22px 18px; background: var(--panel); }
 
-#toast { position: fixed; bottom: 22px; left: 50%; translate: -50% 0; max-width: calc(100vw - 30px); padding: 10px 18px; border-radius: 10px; background: var(--text); color: var(--bg); box-shadow: var(--shadow); z-index: 5; }
+#toast { display: flex; align-items: center; gap: 12px; position: fixed; bottom: 22px; left: 50%; translate: -50% 0; max-width: calc(100vw - 30px); padding: 10px 18px; border-radius: 10px; background: var(--text); color: var(--bg); box-shadow: var(--shadow); z-index: 5; }
 
 @media (max-width: 760px) {
   .shell { display: block; }
@@ -152,7 +186,9 @@ dialog h2 { margin: 0 0 14px; font-size: 18px; }
   main { padding: 20px 14px 80px; }
   .row { grid-template-columns: auto minmax(0, 1fr); }
   .row .acts { grid-column: 2; justify-content: flex-start; }
+  .kbd { display: none; }
 }
+@media (prefers-reduced-motion: reduce) { .flash { animation-timing-function: steps(1); } }
 .row.plain { grid-template-columns: minmax(0, 1fr) auto; }
 @media (max-width: 760px) { .row.plain { grid-template-columns: minmax(0, 1fr); } .row.plain .acts { grid-column: 1; } }
 </style>
@@ -174,12 +210,16 @@ dialog h2 { margin: 0 0 14px; font-size: 18px; }
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6zM14 3.5v4h4"/></symbol>
   <symbol id="i-open" viewBox="0 0 24 24"><path d="M13.5 4.5h6v6M19.5 4.5l-8 8M10 6.5H4.5v13h13V14"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="M14.5 6.5L9 12l5.5 5.5"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3.5L5.5 13.5H11L10 20.5l8-10.5h-5.5z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M4.5 10h10a5 5 0 010 10H9M8.5 6l-4 4 4 4"/></symbol>
   <symbol id="i-z" viewBox="0 0 24 24"><path d="M6.5 7h11l-11 10h11"/></symbol>
 </svg>
 
 <div class="shell">
   <div class="side">
     <div class="brand"><span><svg class="i"><use href="#i-z"/></svg></span>Zizo Hub</div>
+    <button class="nav" id="quick" type="button" title="إضافة سريعة (Ctrl+K)"><svg class="i"><use href="#i-bolt"/></svg>إضافة سريعة<span class="kbd">Ctrl K</span></button>
     <div role="tablist" aria-label="الأقسام" aria-orientation="vertical" id="nav"></div>
     <button class="nav foot" id="theme" type="button"><svg class="i"><use href="#i-sun"/></svg>فاتح / غامق</button>
   </div>
@@ -195,8 +235,9 @@ dialog h2 { margin: 0 0 14px; font-size: 18px; }
 "use strict";
 const $ = (id) => document.getElementById(id);
 const TABS = [["tasks", "المهام"], ["memory", "الذاكرة والقرارات"], ["recipe", "الوصفات"], ["folder", "المسارات والأدوات"], ["report", "تقرير المراجعة"]];
-const F = { tasks: { q: "", s: "open" }, memory: { q: "", s: "live", c: "all" }, recipe: { q: "", s: "live" }, folder: { q: "", s: "all" } };
-let S = null, tab = "tasks", offline = false, busy = false;
+const F = { tasks: { q: "", s: "open", section: "all", type: "all" }, memory: { q: "", s: "live", c: "all" }, recipe: { q: "", s: "live" }, folder: { q: "", s: "all" } };
+const SYNC_MS = 3000, OPEN = new Set();          // OPEN: التفاصيل المفتوحة تفضل مفتوحة بعد التحديث
+let S = null, tab = "tasks", offline = false, busy = false, onData = null;
 
 /* ---------- أدوات ---------- */
 function h(tag, props, ...kids) {              // كل النصوص تمر كنص، ولا يوجد innerHTML في الصفحة
@@ -225,9 +266,10 @@ const day = (d) => d ? `\u2066${d}\u2069` : "";        // التاريخ يُع�
 const daysAgo = (n) => n === 0 ? "النهارده" : n === 1 ? "من امبارح" : n === 2 ? "من يومين" : n <= 10 ? `من ${n} أيام` : `من ${n} يوم`;
 
 let toastTimer;
-function toast(msg) {
-  $("toast").textContent = msg; $("toast").hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $("toast").hidden = true; }, 3800);
+function toast(msg, action, run) {
+  const hide = () => { $("toast").hidden = true; };
+  $("toast").replaceChildren(h("span", { dir: "auto" }, msg), action ? btn(action, () => { hide(); run(); }, "small main") : ""); $("toast").hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(hide, action ? 9000 : 3800);
 }
 async function copy(text, done) {
   try { await navigator.clipboard.writeText(text); }
@@ -250,14 +292,32 @@ async function api(path, body) {
   if (!res.ok) { const e = new Error(data.error || "حصل خطأ"); e.status = res.status; throw e; }
   return data;
 }
-function accept(next) {
+const ROWS = (s) => [s.tasks, s.notes, s.recipes, s.paths.projects || [], s.paths.tools_and_skills || []].flat();
+function accept(next, outside) {
   if (S && S.app !== next.app && !$("dlg").open) return location.reload();        // البرنامج اتحدّث والصفحة لسه القديمة
-  const changed = !S || S.version !== next.version; S = next; if (changed) render();
+  if (S && S.version === next.version) return;
+  const old = outside && S && new Map(ROWS(S).map((x) => [x.id, x.rev])), fresh = old ? ROWS(next).filter((x) => old.get(x.id) !== x.rev) : [];
+  S = next; render(); onData?.();
+  if (!fresh.length) return;
+  const ids = new Set(fresh.map((x) => x.id));
+  $("body").querySelectorAll("[data-id]").forEach((el) => el.classList.toggle("flash", ids.has(el.dataset.id)));
+  const x = fresh[0], what = String(x.title || x.text || x.name || "").split("\n")[0];
+  toast(fresh.length > 1 ? `اتحدّث ${fresh.length} ${fresh.length > 10 ? "بند" : "بنود"} من برّه الصفحة` : `${old.has(x.id) ? "اتحدّث" : "جديد"}: ${x.id} · ${what.length > 70 ? what.slice(0, 70) + "…" : what}`);
 }
 async function refresh() { try { accept(await api("state")); } catch { /* التنبيه ظاهر */ } }
+/* التحديث الحي: سؤال خفيف كل كام ثانية. النافذة المخفية لا تتحدث، وتقول «أنا موجودة» بس عشان السيرفر مايقفلش */
+let writes = 0, asking = false, hiddenRounds = 0;
+async function sync() {
+  if (busy || asking || (document.hidden && ++hiddenRounds % 10)) return;
+  const mine = writes; asking = true;
+  try {
+    if (document.hidden) await api("ping");
+    else { const r = await api("sync?since=" + (S ? S.version : "")); if (r.changed && mine === writes) accept(r.state, true); }
+  } catch { /* التنبيه ظاهر */ } finally { asking = false; }
+}
 async function act(path, body, msg) {          // يرفع الخطأ للنموذج المفتوح، أو يعرضه كتنبيه
   if (busy) return false;
-  busy = true;
+  busy = true; writes++;                       // رد تحديث خرج قبل الحفظ يُهمل، وإلا رجّع الصفحة لورا
   try { accept(await api(path, body)); if (msg) toast(msg); return true; }
   catch (e) { if (e.status === 412) { await refresh(); if ($("dlg").open) e.message += ". انسخ اللي كتبته، واقفل النموذج وافتحه من جديد"; } if ($("dlg").open) throw e; toast(e.message); return false; }
   finally { busy = false; }
@@ -293,9 +353,11 @@ function render() {
   nav(); alerts();
   const p = $("page");
   if (!p.firstChild) p.append(...PAGES[tab].head(), h("div", { id: "body" }));
-  const ctl = () => [...$("body").querySelectorAll("button, select, summary, a")], at = ctl().indexOf(document.activeElement);
+  // التركيز يفضل على نفس البند حتى لو بند جديد دخل فوقه
+  const now = document.activeElement, row = $("body").contains(now) ? now.closest("[data-id]") : null;
+  const ctl = (box) => [...(box || $("body")).querySelectorAll("button, select, summary, a")], at = ctl(row).indexOf(now);
   $("body").replaceChildren(...[PAGES[tab].body()].flat(9).filter(Boolean));
-  if (at >= 0) ctl()[at]?.focus({ preventScroll: true });
+  if (at >= 0) ctl(row && $("body").querySelector(`[data-id="${CSS.escape(row.dataset.id)}"]`))[at]?.focus({ preventScroll: true });
 }
 const title = (text, ...acts) => h("div", { class: "head" }, h("h1", null, text), ...acts);
 const search = (key, ph) => h("label", { class: "search" }, icon("search"),
@@ -310,60 +372,171 @@ const listOf = (rows, none) => rows.length ? h("div", { class: "list" }, rows) :
 function field(label, control) { return h("label", { class: "field" }, h("span", null, label), control); }
 const select = (map, value, attrs) => h("select", attrs, Object.entries(map).map(([v, l]) => h("option", { value: v, selected: v === value }, l)));
 const options = (map, value) => { const s = select(map, value); s.value = value; return s; };
-function form(name, fields, actions) {
+function form(name, fields, actions, cancel = "إلغاء") {
   const d = $("dlg"), err = h("p", { class: "err", role: "alert", hidden: true });
-  const run = async (fn, b) => {
-    err.hidden = true; b.disabled = true;
-    try { if (await fn() !== false) d.close(); } catch (e) { err.textContent = e.message; err.hidden = false; } finally { b.disabled = false; }
+  const run = async (fn, b, stay) => {
+    err.hidden = true; if (b) b.disabled = true;
+    try { if (await fn() !== false && !stay) d.close(); } catch (e) { err.textContent = e.message; err.hidden = false; err.scrollIntoView({ block: "nearest" }); } finally { if (b) b.disabled = false; }
   };
+  d.className = "";
   d.replaceChildren(h("h2", null, name), ...fields, err, h("div", { class: "dlg-acts" },
     actions.map(([label, fn, cls]) => h("button", { type: "button", class: "btn " + (cls || ""), onclick: (e) => run(fn, e.currentTarget) }, label)),
-    h("button", { type: "button", class: "btn ghost", onclick: () => d.close() }, "إلغاء")));
+    h("button", { type: "button", class: "btn ghost", onclick: () => d.close() }, cancel)));
   d.showModal();
   (d.querySelector("textarea, input") || d).focus();
+  return run;
 }
+$("dlg").addEventListener("close", () => { onData = null; });
+const mini = (label, ic, fn) => h("button", { type: "button", class: "mini", title: label, "aria-label": label, onclick: fn }, icon(ic));
+const onEnter = (el, fn) => { el.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); fn(); } }); return el; };
 
 /* ---------- المهام ---------- */
+const taskOf = (id) => S.tasks.find((t) => t.id === id);
+const listName = (key, id) => id && (S[key].find((x) => x.id === id) || {}).name;
+const live = (items) => items.filter((x) => !x.removed_at);
+const STATE = { open: { status: "open" }, tested: { status: "done", tested: true }, untested: { status: "done", tested: false }, done: { status: "done" }, deferred: { status: "deferred" }, missed: { status: "missed" } };
+const states = (t) => { const { done, ...rest } = S.labels.state; return options({ ...(rest[t.state] ? {} : { [t.state]: S.labels.state[t.state] || t.status || "؟" }), ...rest }, t.state); };
+const setTask = (id, patch, msg) => act("task/update", { id, rev: taskOf(id).rev, ...patch }, msg);
+const markTested = (id) => setTask(id, STATE.tested, "اتسجلت: خالص ومتجرّب");
+async function finish(id) { if (await setTask(id, { status: "done" })) toast("خلصت. جرّبتها واشتغلت؟", "أيوه، اتجرّبت", () => markTested(id)); }
+const bar = (p) => p && h("div", { class: "prog" }, h("progress", { max: 100, value: p.percent, "aria-label": `${p.percent}%` }), `${p.done} من ${p.target} · ${p.percent}%`);
+const linkTo = (l) => /^https?:/i.test(l.url) ? h("a", { href: l.url, target: "_blank", rel: "noopener noreferrer", title: l.url }, l.label || l.url.replace(/^https?:\/\//i, ""))
+  : h("button", { type: "button", class: "linkish", title: "انسخ: " + l.url, onclick: () => copy(l.url, "المسار اتنسخ") }, l.label || l.url);
+const stampOf = (x) => h("div", { class: "meta" }, h("span", null, day(x.at)), x.by && h("span", null, "من ", h("bdi", null, x.by)));
 function taskRow(t) {
-  const done = t.status === "done", L = S.labels;
-  const upd = (patch, msg) => act("task/update", { id: t.id, rev: t.rev, ...patch }, msg);
-  return h("div", { class: "row" + (done ? " is-done" : "") },
-    h("button", { type: "button", class: "tick " + t.status, "aria-label": done ? "رجّعها مفتوحة" : "علّم إنها خلصت", title: done ? "رجّعها مفتوحة" : "خلصت",
-      onclick: () => upd({ status: done ? "open" : "done" }, done ? "رجعت مفتوحة" : "تمام، خلصت") }, icon("check")),
+  const done = t.status === "done", L = S.labels, notes = live(t.notes), links = live(t.links), more = [t.evidence && "الدليل", notes.length && `ملاحظات (${notes.length})`].filter(Boolean).join(" و");
+  return h("div", { class: "row" + (done ? " is-done" : ""), "data-id": t.id },
+    h("button", { type: "button", class: "tick " + t.state, "aria-label": done ? "رجّعها مفتوحة" : "علّم إنها خلصت", title: done ? "رجّعها مفتوحة" : "خلصت",
+      onclick: () => done ? setTask(t.id, { status: "open" }, "رجعت مفتوحة") : finish(t.id) }, icon("check")),
     h("div", null, h("div", { class: "t", dir: "auto" }, t.title),
       h("div", { class: "meta" }, h("span", null, t.id),
+        (t.state === "tested" || t.state === "untested") && h("span", { class: "tag " + t.state }, L.state[t.state]),
+        [["sections", t.section], ["types", t.type]].map(([k, id]) => listName(k, id) && h("span", { class: "tag", dir: "auto" }, listName(k, id))),
         t.priority && t.priority !== "medium" && h("span", { class: t.priority === "high" ? "hi" : "" }, "أولوية " + (L.priority[t.priority] || t.priority)),
         t.status === "open" && t.age != null && h("span", { class: t.age > S.stale_days ? "warn" : "" }, "مفتوحة " + daysAgo(t.age)),
         done && t.done_at && h("span", null, "خلصت " + day(t.done_at)),
         t.inbox_id && h("span", null, "من الوارد")),
-      t.evidence && h("details", { class: "ev" }, h("summary", null, "الدليل والملاحظات"), h("div", { dir: "auto" }, t.evidence))),
+      bar(t.progress), links.length > 0 && h("div", { class: "links" }, links.map(linkTo)),
+      more && h("details", { class: "ev", open: OPEN.has(t.id), ontoggle: (e) => { OPEN[e.target.open ? "add" : "delete"](t.id); } }, h("summary", null, more),
+        t.evidence && h("div", { dir: "auto" }, t.evidence), notes.map((n) => h("div", { dir: "auto" }, n.text, stampOf(n))))),
     h("div", { class: "acts" },
-      (() => { const s = options({ ...(L.status[t.status] ? {} : { [t.status]: t.status || "؟" }), ...L.status }, t.status); s.setAttribute("aria-label", "حالة " + t.id);
-        s.addEventListener("change", () => upd({ status: s.value }, "اتنقلت إلى: " + L.status[s.value])); return s; })(),
-      btn("تعديل", () => editTask(t), "small ghost")));
+      (done && t.state !== "tested") && btn("اتجرّبت", () => markTested(t.id), "small", "check"),
+      (() => { const s = states(t); s.setAttribute("aria-label", "حالة " + t.id);
+        s.addEventListener("change", () => setTask(t.id, STATE[s.value], "اتنقلت إلى: " + L.state[s.value])); return s; })(),
+      btn("التفاصيل", () => editTask(t.id), "small ghost")));
 }
-function editTask(t) {
-  const name = h("textarea", { value: t.title, dir: "auto" }), ev = h("textarea", { value: t.evidence || "", dir: "auto" });
-  const pr = options(S.labels.priority, t.priority), st = options(S.labels.status, t.status);
-  form("تعديل " + t.id, [field("المهمة", name), h("div", { class: "two" }, field("الحالة", st), field("الأولوية", pr)), field("الدليل والملاحظات", ev)],
-    [["احفظ", () => act("task/update", { id: t.id, rev: t.rev, title: name.value, evidence: ev.value, ...(pr.value && { priority: pr.value }), ...(st.value && { status: st.value }) }, "اتحفظت"), "main"]]);
+/* نافذة المهمة: الحقول تتحفظ بزر «احفظ»، والبنود والروابط والملاحظات تتحفظ فوراً. اللي بيتكتب مايضيعش لو وكيل عدّل المهمة في نفس الوقت */
+const PARTS = { entries: ["البنود", "اكتب بند، أو سيبه فاضي عشان تعدّ واحد"], links: ["الروابط", "رابط أو مسار على الجهاز"], notes: ["الملاحظات", "ملاحظة جديدة"] };
+function editTask(id) {
+  let base = taskOf(id);
+  const pick = (key, value) => options({ "": "—", ...Object.fromEntries(S[key].filter((x) => !x.archived_at || x.id === value).map((x) => [x.id, x.name])) }, value || "");
+  const read = (t) => ({ title: t.title || "", evidence: t.evidence || "", priority: t.priority || "", state: t.state, section: t.section || "", type: t.type || "", target_count: String(t.target_count || "") });
+  const was = read(base), box = {
+    title: h("textarea", { class: "short-text", value: was.title, dir: "auto" }), evidence: h("textarea", { class: "short-text", value: was.evidence, dir: "auto" }), priority: options(S.labels.priority, was.priority), state: states(base),
+    section: pick("sections", base.section), type: pick("types", base.type), target_count: h("input", { type: "number", min: 1, max: 2000, value: was.target_count, placeholder: "مثلاً 20" }) };
+  const note = h("div", { class: "notice bad", hidden: true }, icon("warn"), h("div", null, "المهمة دي اتعدّلت من برّه وإنت فاتحها. انسخ اللي كتبته، واقفل وافتحها تاني."));
+  const adders = {}, lists = {}, pending = () => Object.fromEntries(Object.keys(PARTS).filter((k) => adders[k].value()).map((k) => ["add_" + k, [adders[k].value()]]));
+  const send = (body, stay) => act("task/update", { id, rev: base.rev, ...body }, stay ? null : "اتحفظت");
+  const parts = Object.entries(PARTS).map(([key, [label, hint]]) => {
+    const text = h("input", { type: "text", placeholder: hint, "aria-label": hint, dir: "auto" }), extra = key === "links" && h("input", { type: "text", class: "short", placeholder: "الاسم (اختياري)", "aria-label": "اسم الرابط", dir: "auto" });
+    const add = () => run(async () => {
+      if (key !== "entries" && !text.value.trim()) return text.focus();
+      if (await send({ ["add_" + key]: [extra ? { url: text.value, label: extra.value } : text.value] }, true)) { text.value = ""; if (extra) extra.value = ""; text.focus(); }
+    }, null, true);
+    adders[key] = { value: () => text.value.trim() && (extra ? { url: text.value, label: extra.value } : text.value) };
+    lists[key] = h("div");
+    return h("div", { class: "part" }, lists[key], h("div", { class: "adder" }, onEnter(text, add), extra && onEnter(extra, add), btn("أضف", add, "", "plus")));
+  });
+  function fill() {
+    const t = taskOf(id);
+    if (!t) return;
+    if (JSON.stringify(read(t)) === JSON.stringify(read(base))) base = t; else note.hidden = false;
+    for (const key of Object.keys(PARTS)) {
+      const line = (x) => h("li", { class: x.removed_at ? "gone" : "" }, h("div", { dir: "auto" }, key === "links" ? linkTo(x) : x.text || "(واحد)", stampOf(x)),
+        x.removed_at ? mini("رجّعه", "back", () => run(() => send({ restore_item: { list: key, id: x.id } }, true), null, true)) : mini("شيله من القايمة", "x", () => run(() => send({ remove_item: { list: key, id: x.id } }, true), null, true)));
+      const here = live(t[key]), gone = t[key].filter((x) => x.removed_at), k = `${id}/${key}`;
+      lists[key].replaceChildren(h("h3", null, PARTS[key][0] + (here.length ? ` (${here.length})` : ""), key === "entries" && (bar(t.progress) || h("span", { class: "meta" }, "حدّد «الهدف» عشان تظهر النسبة"))),
+        ...(here.length ? [h("ul", { class: "items" }, here.map(line).reverse())] : []),
+        ...(gone.length ? [h("details", { class: "ev", open: OPEN.has(k), ontoggle: (e) => { OPEN[e.target.open ? "add" : "delete"](k); } }, h("summary", null, `اتشالوا (${gone.length})`), h("ul", { class: "items" }, gone.map(line)))] : []));
+    }
+  }
+  const save = () => {
+    const now = Object.fromEntries(Object.entries(box).map(([k, el]) => [k, el.value])), body = pending();      // كلام مكتوب في خانة إضافة ولسه ماتضافش: يتحفظ معاهم
+    for (const k in now) if (now[k] !== was[k]) Object.assign(body, k === "state" ? STATE[now[k]] : { [k]: k === "target_count" ? (now[k] === "" ? null : Number(now[k])) : now[k] });
+    return Object.keys(body).length ? send(body) : true;
+  };
+  const run = form("مهمة " + id, [note, field("المهمة", box.title), h("div", { class: "two wide" }, field("الحالة", box.state), field("الأولوية", box.priority), field("القسم", box.section), field("النوع", box.type), field("الهدف (لمهام التجميع)", box.target_count)),
+    field("الدليل: اتعملت إزاي، واتجرّبت إزاي", box.evidence), ...parts], [["احفظ", save, "main"]]);
+  onData = fill; fill();
+}
+/* الأقسام والأنواع: يعملها المالك، والوكلاء يختاروا منها بس */
+function manageLists() {
+  const boxes = Object.entries({ sections: ["الأقسام", "مثلاً: مواقع"], types: ["أنواع المهام", "مثلاً: بحث"] }).map(([key, [label, hint]]) => {
+    const list = h("ul", { class: "items" }), text = h("input", { type: "text", placeholder: hint, "aria-label": label + ": اسم جديد", dir: "auto", maxlength: 60 });
+    const add = () => run(async () => { if (!text.value.trim()) return text.focus(); if (await act("list/add", { list: key, name: text.value })) { text.value = ""; text.focus(); } }, null, true);
+    const fill = () => list.replaceChildren(...[...S[key]].sort((a, b) => !!a.archived_at - !!b.archived_at).map((x) => {
+      const go = (action, extra) => run(() => act("list/" + action, { list: key, id: x.id, rev: x.rev, ...extra }), null, true);
+      const name = h("input", { type: "text", value: x.name, "aria-label": "اسم " + x.name, dir: "auto", maxlength: 60, disabled: !!x.archived_at, onchange: (e) => go("rename", { name: e.target.value }) });
+      return h("li", null, onEnter(name, () => name.blur()), x.archived_at ? mini("رجّع " + x.name, "back", () => go("restore")) : mini("أرشف " + x.name, "x", () => go("archive")));
+    }));
+    return { fill, el: h("div", { class: "part" }, h("h3", null, label), list, h("div", { class: "adder" }, onEnter(text, add), btn("أضف", add, "", "plus"))) };
+  });
+  const run = form("الأقسام والأنواع", [h("div", { class: "meta" }, "عشان تغيّر اسم، اكتب فوقه ودوس Enter. الأرشفة بتخفيه من الاختيارات، والمهام القديمة بتفضل محتفظة بيه."), ...boxes.map((b) => b.el)], [], "اقفل");
+  const skip = () => $("dlg").querySelector(".items input:focus");             // مايمسحش اسم بيتكتب دلوقتي
+  onData = () => { if (!skip()) boxes.forEach((b) => b.fill()); };
+  onData();
+}
+/* الإضافة السريعة: سطر واحد يضيف، أو يدوّر على مهمة مفتوحة تتقفل بضغطة */
+function quick() {
+  const d = $("dlg");
+  if (!S || d.open) return;
+  const rank = ["high", "medium", "low"], text = h("input", { type: "text", placeholder: "اكتب مهمة ودوس Enter، أو دوّر على مهمة تقفلها", "aria-label": "مهمة جديدة أو بحث", dir: "auto", maxlength: 500 });
+  const said = h("div", { class: "meta", role: "status" }), list = h("div"), high = h("button", { type: "button", class: "chip", "aria-pressed": "false", onclick: () => { high.setAttribute("aria-pressed", String(high.getAttribute("aria-pressed") !== "true")); text.focus(); } }, "عالية");
+  const go = async (fn, msg) => { try { if (await fn()) { said.textContent = msg(); return true; } } catch (e) { said.textContent = e.message; } return false; };
+  const add = async () => {
+    if (!text.value.trim()) return;
+    if (await go(() => act("task/add", { title: text.value, priority: high.getAttribute("aria-pressed") === "true" ? "high" : "medium" }), () => "اتضافت " + S.tasks[S.tasks.length - 1].id)) { text.value = ""; high.setAttribute("aria-pressed", "false"); fill(); }
+    text.focus();
+  };
+  const close = async (t, state) => { await go(() => setTask(t.id, STATE[state]), () => `${t.id}: ${S.labels.state[state]}`); text.focus(); };
+  function fill() {
+    const all = S.tasks.filter((t) => t.status === "open" && hit(text.value, t.id, t.title, listName("sections", t.section) || "")).sort((a, b) => rank.indexOf(a.priority) - rank.indexOf(b.priority) || (b.age || 0) - (a.age || 0));
+    list.replaceChildren(h("h2", null, `المفتوح (${all.length})`), ...all.slice(0, 6).map((t) => h("div", { class: "hit", "data-id": t.id }, h("div", null, h("div", { class: "clamp", dir: "auto" }, t.title), bar(t.progress)), btn("خلصت", () => close(t, "untested")), btn("خلصت واتجرّبت", () => close(t, "tested"), "small", "check"))),
+      ...(all.length > 6 ? [h("div", { class: "meta" }, `و${all.length - 6} كمان. اكتب كلمة عشان توصل لها`)] : []));
+  }
+  text.addEventListener("input", fill); onEnter(text, add);
+  d.className = "top";
+  d.replaceChildren(h("h2", null, "إضافة سريعة"), h("div", { class: "adder" }, text, high, btn("أضف", add, "main", "plus")), said, list, h("div", { class: "dlg-acts" }, h("button", { type: "button", class: "btn ghost", onclick: () => d.close() }, "اقفل")));
+  onData = fill; fill(); d.showModal(); text.focus();
 }
 const PAGES = {};
 PAGES.tasks = {
   head() {
     const name = h("input", { type: "text", placeholder: "مهمة جديدة…", "aria-label": "مهمة جديدة", dir: "auto", maxlength: 500 }), pr = options(S.labels.priority, "medium");
     pr.setAttribute("aria-label", "الأولوية");
-    const add = async () => { if (!name.value.trim()) return name.focus(); if (await act("task/add", { title: name.value, priority: pr.value }, "اتضافت")) { name.value = ""; name.focus(); } };
-    name.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) add(); });
-    return [title("المهام"), h("div", { class: "quick" }, name, pr, btn("أضف", add, "main", "plus")), h("div", { class: "bar" }, search("tasks", "دوّر في المهام"))];
+    // مهمة جديدة وإنت مفلتر على قسم: تتضاف فيه، وإلا اختفت من قدامك
+    const add = async () => { if (!name.value.trim()) return name.focus(); if (await act("task/add", { title: name.value, priority: pr.value, ...Object.fromEntries(["section", "type"].filter((k) => !["all", "none"].includes(F.tasks[k])).map((k) => [k, F.tasks[k]])) }, "اتضافت")) { name.value = ""; name.focus(); } };
+    onEnter(name, add);
+    return [title("المهام", btn("الأقسام والأنواع", manageLists, "ghost")), h("div", { class: "quick" }, name, pr, btn("أضف", add, "main", "plus")), h("div", { class: "bar" }, search("tasks", "دوّر في المهام"))];
   },
   body() {
-    const f = F.tasks, c = S.report.counts, L = S.labels.status;
+    const f = F.tasks, L = S.labels.state;
     const order = ["open", "missed", "deferred", "done"], prio = ["high", "medium", "low"];
-    const rows = S.tasks.filter((t) => (f.s === "all" || t.status === f.s) && hit(f.q, t.id, t.title, t.evidence, t.inbox_id))
+    const filters = [["section", "sections", "كل الأقسام", "من غير قسم"], ["type", "types", "كل الأنواع", "من غير نوع"]].map(([k, key, all, none]) => {
+      const opts = S[key].filter((x) => !x.archived_at || S.tasks.some((t) => t[k] === x.id));
+      if (f[k] !== "all" && f[k] !== "none" && !opts.some((x) => x.id === f[k])) f[k] = "all";
+      if (!opts.length) { f[k] = "all"; return null; }
+      const s = options({ all, ...Object.fromEntries(opts.map((x) => [x.id, x.name])), none }, f[k]);
+      s.setAttribute("aria-label", all); s.addEventListener("change", () => { f[k] = s.value; render(); });
+      return s;
+    }).filter(Boolean);
+    const inList = S.tasks.filter((t) => ["section", "type"].every((k) => f[k] === "all" || (f[k] === "none" ? !t[k] : t[k] === f[k])));
+    const n = (k) => inList.filter((t) => t.state === k).length;
+    if (f.s === "done" && !n("done")) f.s = "tested";
+    const rows = inList.filter((t) => (f.s === "all" || t.state === f.s) && hit(f.q, t.id, t.title, t.evidence, t.inbox_id, listName("sections", t.section) || "", listName("types", t.type) || "", live(t.notes).map((x) => x.text), live(t.links).map((x) => x.label + " " + x.url)))
       .sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || prio.indexOf(a.priority) - prio.indexOf(b.priority));
-    return [inboxBox(), h("div", { class: "bar" }, chips("tasks", "s", [["all", "الكل", c.total], ...["open", "done", "deferred", "missed"].map((k) => [k, L[k], c[k]])])),
-      listOf(rows.map(taskRow), f.q ? empty("مفيش نتيجة", "جرّب كلمة تانية أو اختار «الكل».") : f.s === "missed" ? empty("مفيش حاجة منسية", "لو مهمة وقعت منك، غيّر حالتها إلى «منسي» وهتظهر هنا.") : empty("القايمة فاضية", "اكتب مهمة فوق، أو اطلب من الوكيل المربوط يضيفها."))];
+    return [inboxBox(), h("div", { class: "bar" }, chips("tasks", "s", [["all", "الكل", inList.length], ...["open", "tested", "untested", ...(n("done") ? ["done"] : []), "deferred", "missed"].map((k) => [k, L[k], n(k)])])), filters.length > 0 && h("div", { class: "bar filters" }, filters),
+      listOf(rows.map(taskRow), f.q ? empty("مفيش نتيجة", "جرّب كلمة تانية أو اختار «الكل».") : f.s === "missed" ? empty("مفيش حاجة منسية", "لو مهمة وقعت منك، غيّر حالتها إلى «منسي» وهتظهر هنا.") : f.s === "untested" ? empty("كل اللي خلص اتجرّب", "المهمة اللي تتقفل من غير تجربة هتستناك هنا.") : empty("القايمة فاضية", "اكتب مهمة فوق، أو اطلب من الوكيل المربوط يضيفها."))];
   },
 };
 function inboxBox() {
@@ -392,8 +565,8 @@ function approve(n) {
     [["راجعتها، اعتمد", () => act("note/approve", { id: n.id, rev: n.rev, confirm_untrusted: true }, "اتعتمدت"), "main"]]);
 }
 function noteRow(n) {
-  const L = S.labels, live = n.state !== "archived";
-  return h("div", { class: "row plain" },
+  const L = S.labels, active = n.state !== "archived";
+  return h("div", { class: "row plain", "data-id": n.id },
     h("div", null, h("div", { class: "t", dir: "auto" }, n.text),
       h("div", { class: "meta" }, h("span", { class: "tag " + n.state }, { pending: "معلّقة", approved: "معتمدة", archived: "مؤرشفة" }[n.state]),
         h("span", null, L.category[n.category] || n.category), h("span", { class: trusted(n.source) ? "" : "tag risk" }, L.source[n.source] || "مصدر مش معروف"),
@@ -403,7 +576,7 @@ function noteRow(n) {
         n.state === "archived" && h("span", null, n.replaced_by ? `اتبدلت بـ ${day(n.replaced_by)} في ${day(n.archived_at)}` : `اتأرشفت ${day(n.archived_at)}`),
         n.tampered && h("span", { class: "warn" }, "اتعدّلت من برّه التطبيق، فمحتاجة اعتمادك تاني")),
       n.reason && h("div", { class: "meta" }, h("span", { dir: "auto" }, "السبب: " + n.reason))),
-    h("div", { class: "acts" }, live ? [
+    h("div", { class: "acts" }, active ? [
       n.state === "pending" && btn("اعتمد", () => approve(n), "small main", "check"),
       btn("تعديل", () => noteForm("تعديل " + n.id, n, (b, ok) => act("note/update", { id: n.id, rev: n.rev, ...b }, ok ? "اتحفظت واتعتمدت" : "اتحفظت معلّقة"), "احفظ واعتمد"), "small ghost"),
       btn("استبدل", () => noteForm(`بديل عن ${n.id}`, n, (b, ok) => act("note/archive", { id: n.id, rev: n.rev, ...b }, ok ? "البديل اتعتمد، والقديم في الأرشيف" : "القديم في الأرشيف، والبديل مستني اعتمادك"), "اعتمد البديل"), "small ghost"),
@@ -436,17 +609,17 @@ const recipeText = (r) => [`# ${r.title}`, r.when_to_use && `تُستخدم: ${r
 PAGES.recipe = {
   head: () => [title("الوصفات", btn("وصفة جديدة", () => recipeForm("وصفة جديدة", {}, (b) => act("recipe/add", b, "اتحفظت الوصفة")), "main", "plus")), h("div", { class: "bar" }, search("recipe", "دوّر في الوصفات"))],
   body() {
-    const f = F.recipe, live = S.recipes.filter((r) => !r.archived_at), old = S.recipes.filter((r) => r.archived_at);
-    const rows = (f.s === "live" ? live : old).filter((r) => hit(f.q, r.id, r.title, r.category, r.when_to_use, r.steps || [])).map((r) => {
+    const f = F.recipe, current = S.recipes.filter((r) => !r.archived_at), old = S.recipes.filter((r) => r.archived_at);
+    const rows = (f.s === "live" ? current : old).filter((r) => hit(f.q, r.id, r.title, r.category, r.when_to_use, r.steps || [])).map((r) => {
       const send = (a, msg) => act("recipe/" + a, { id: r.id, rev: r.rev }, msg);
-      return h("div", { class: "row plain" }, h("div", null, h("div", { class: "t", dir: "auto" }, h("b", null, r.title)),
+      return h("div", { class: "row plain", "data-id": r.id }, h("div", null, h("div", { class: "t", dir: "auto" }, h("b", null, r.title)),
         h("div", { class: "meta" }, h("span", { class: "tag" }, r.category), h("span", { class: r.last_verified ? "" : "warn" }, r.last_verified ? "آخر تأكيد " + day(r.last_verified) : "لسه ماتأكدتش إنها شغالة"), h("span", null, r.id)),
         r.when_to_use && h("div", { dir: "auto" }, r.when_to_use), h("ol", { class: "steps" }, (r.steps || []).map((s) => h("li", null, h("span", { dir: "auto" }, s))))),
         h("div", { class: "acts" }, r.archived_at ? btn("رجّعها", () => send("restore", "رجعت")) : [
           btn("انسخ للوكيل", () => copy(recipeText(r), "اتنسخت الوصفة"), "small", "copy"), btn("جرّبتها وشغالة", () => send("verify", "اتسجل تاريخ النهارده"), "small ghost"),
           btn("تعديل", () => recipeForm("تعديل " + r.id, r, (b) => act("recipe/update", { id: r.id, rev: r.rev, ...b }, "اتحفظت")), "small ghost"), btn("أرشف", () => send("archive", "راحت الأرشيف، ومحفوظة هناك"), "small ghost")]));
     });
-    return [h("div", { class: "bar" }, chips("recipe", "s", [["live", "الشغالة", live.length], ["old", "الأرشيف", old.length]])),
+    return [h("div", { class: "bar" }, chips("recipe", "s", [["live", "الشغالة", current.length], ["old", "الأرشيف", old.length]])),
       listOf(rows, S.recipes.length ? empty("مفيش حاجة هنا", "غيّر الفلتر أو كلمة البحث.") : empty("مفيش وصفات لسه", "لما خطوات تنجح معاك، احفظها هنا وانسخها لأي وكيل بدل ما تشرح تاني."))];
   },
 };
@@ -489,7 +662,7 @@ async function toggle(x, sub) {
   TREE.set(key, { ...got, open: twig(x, sub).open }); render();
 }
 function branch(x, sub) {
-  const n = twig(x, sub), mini = (label, ic, fn) => h("button", { type: "button", class: "mini", title: label, "aria-label": label, onclick: fn }, icon(ic));
+  const n = twig(x, sub);
   if (!n.open) return null;
   if (n.error) return h("div", { class: "meta" }, h("span", { class: "warn" }, n.error));
   if (!n.items) return h("div", { class: "meta" }, "بحمّل…");
@@ -509,7 +682,7 @@ PAGES.folder = {
     const groups = [...new Set(all.map((x) => x.type))].filter((k) => !(k in known)), names = [["projects", known.projects], ...groups.map((g) => [g, g]), ...Object.entries(known).slice(1)].filter(([k]) => all.some((x) => x.type === k));
     if (f.s !== "all" && !names.some(([k]) => k === f.s)) f.s = "all";
     const shown = all.filter((x) => (f.s === "all" ? x.type !== "archived" : x.type === f.s) && hit(f.q, x.name, x.sub, x.path || ""));
-    const row = (x) => h("div", { class: "row plain" }, h("div", null, h("div", { class: "t", dir: "auto" }, h("b", null, x.name)), x.sub && h("div", { class: "meta" }, h("span", { dir: "auto" }, x.sub)),
+    const row = (x) => h("div", { class: "row plain", "data-id": x.item && x.item.id }, h("div", null, h("div", { class: "t", dir: "auto" }, h("b", null, x.name)), x.sub && h("div", { class: "meta" }, h("span", { dir: "auto" }, x.sub)),
       x.path && h("div", { class: "path" }, x.link ? h("a", { href: x.path, target: "_blank", rel: "noopener noreferrer" }, x.path) : x.path), x.exists === false && h("div", { class: "meta" }, h("span", { class: "warn" }, "المسار ده مش موجود على الجهاز"))),
       h("div", { class: "acts" },
         x.id && x.exists && btn(x.folder ? "افتح" : "افتح مكانه", () => openPath(x, x.base), "small", "open"),
@@ -527,15 +700,15 @@ PAGES.folder = {
 PAGES.report = {
   head: () => [title("تقرير المراجعة", btn("انسخ التقرير", () => copy(S.report.text, "اتنسخ التقرير"), "main", "copy"))],
   body() {
-    const r = S.report, c = r.counts, L = S.labels.status, get = (ids) => ids.map((id) => S.tasks.find((t) => t.id === id)).filter(Boolean);
+    const r = S.report, c = r.counts, L = S.labels.state, get = (ids) => ids.map((id) => S.tasks.find((t) => t.id === id)).filter(Boolean);
     const part = (name, ids) => ids.length ? [h("h2", null, `${name} (${ids.length})`), h("div", { class: "list" }, get(ids).map(taskRow))] : null;
     const pend = S.notes.filter((n) => n.state === "pending");
-    return [h("div", { class: "stats" }, ["open", "done", "deferred", "missed"].map((k) => h("div", { class: "stat " + k }, h("strong", null, String(c[k])), h("span", null, L[k]))),
+    return [h("div", { class: "stats" }, [["open", c.open], ["tested", c.tested], ["untested", c.untested], ...(c.unmarked ? [["done", c.unmarked]] : []), ["deferred", c.deferred], ["missed", c.missed]].map(([k, n]) => h("div", { class: "stat " + k }, h("strong", null, String(n)), h("span", null, L[k]))),
       h("div", { class: "stat" }, h("strong", null, String(c.stale)), h("span", null, `مفتوح من أكتر من ${S.stale_days} أيام`)), h("div", { class: "stat" }, h("strong", null, String(c.pending_notes)), h("span", null, "ذاكرة مستنية اعتمادك"))),
       S.inbox.length > 0 && h("h2", null, "مهام وصلت ولسه ماتضمتش"), inboxBox(),
       part(`مفتوح من أكتر من ${S.stale_days} أيام`, r.tasks.stale),
       pend.length ? [h("h2", null, `ذاكرة مستنية اعتمادك (${pend.length})`), h("div", { class: "list" }, pend.map(noteRow))] : null,
-      part("منسي", r.tasks.missed), part("مفتوح", r.tasks.open.filter((id) => !r.tasks.stale.includes(id))), part("مؤجل", r.tasks.deferred), part(`خلص آخر ${S.recent_days} أيام`, r.tasks.recent_done)];
+      part(L.untested, r.tasks.untested), part("منسي", r.tasks.missed), part("مفتوح", r.tasks.open.filter((id) => !r.tasks.stale.includes(id))), part("مؤجل", r.tasks.deferred), part(`خلص آخر ${S.recent_days} أيام`, r.tasks.recent_done.filter((id) => !r.tasks.untested.includes(id)))];
   },
 };
 
@@ -543,9 +716,13 @@ PAGES.report = {
 const root = document.documentElement;
 try { root.dataset.theme = localStorage.theme || "dark"; if (TABS.some(([id]) => id === sessionStorage.tab)) tab = sessionStorage.tab; } catch { /* غير مهم */ }
 $("theme").addEventListener("click", () => { root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark"; try { localStorage.theme = root.dataset.theme; } catch { /* غير مهم */ } });
+$("quick").addEventListener("click", quick);
+document.addEventListener("keydown", (e) => {      // code لا key: على الكيبورد العربي نفس الزرار بيكتب «ن»
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === "KeyK") { e.preventDefault(); quick(); }
+});
 refresh();
-setInterval(() => { if (!busy) refresh(); }, 30000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+setInterval(sync, SYNC_MS);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
 </script>
 </body>
 </html>

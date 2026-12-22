@@ -4,6 +4,8 @@ Ideas, bug reports and pull requests are welcome, in Arabic or English. For a bi
 
 المشاركة بالعربي مرحب بيها: افتح Issue بفكرتك أو المشكلة، ومش لازم تكون مبرمج.
 
+Looking for something to do? See [ROADMAP.md](ROADMAP.md).
+
 ## Working on the code
 
 Python 3.12 or newer on Windows. No packages are needed for the core or the tests.
