@@ -32,7 +32,7 @@ from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import PureWindowsPath
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 PROGRAM_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else APP_DIR
 APP_ID = "zizo-hub"
@@ -55,7 +55,8 @@ EMPTY = {                       # ملفات اختيارية. tasks.json ليس
 }
 
 TASK_STATUS = {"open": "مفتوح", "done": "خالص", "deferred": "مؤجل", "missed": "منسي"}
-TASK_STATE = {"open": "مفتوح", "tested": "خالص ومتجرّب", "untested": "خالص وما اتجرّبش", "done": "خالص (مش متحدد)", "deferred": "مؤجل", "missed": "منسي"}
+DOING = "in_progress"            # كلمة الوكلاء. في الملف: status=open ومعاها started_at، فالبرامج الأقدم تفضل فاهماها
+TASK_STATE = {"open": "مفتوح", "doing": "شغال دلوقتي", "tested": "خالص ومتجرّب", "untested": "خالص وما اتجرّبش", "done": "خالص (مش متحدد)", "deferred": "مؤجل", "missed": "منسي"}
 PRIORITY = {"high": "عالية", "medium": "متوسطة", "low": "منخفضة"}
 CATEGORIES = {"about": "عنك", "preferences": "تفضيلات", "people": "أشخاص",
               "routines": "روتين", "decisions": "قرارات", "lessons": "دروس وأخطاء"}
@@ -360,20 +361,26 @@ def _sync_counts(store):
 
 
 def _set_status(task, status):
-    if task.get("status") == status:
-        return
-    task["status"] = status
-    task["done_at"] = _now() if status == "done" else None
-    if status == "open":
-        task["reopened_at"] = _now()
-    if status == "done":
-        task["tested"] = False           # القفل وحده لا يعني أنها اتجرّبت
-    else:
-        task.pop("tested", None)
+    doing, status, was = status == DOING, "open" if status == DOING else status, task.get("status")
+    if was != status:
+        task["status"] = status
+        task["done_at"] = _now() if status == "done" else None
+        if status == "open":
+            task["reopened_at"] = _now()
+        if status == "done":
+            task["tested"] = False       # القفل وحده لا يعني أنها اتجرّبت
+        else:
+            task.pop("tested", None)
+    if status == "open" and (not doing or was == "done"):
+        task.pop("started_at", None)     # رجعت «لسه مابدأتش»، أو بداية جديدة بعد قفل
+    if doing:
+        task.setdefault("started_at", _now())
 
 
 def task_state(task):
     """المهام المقفولة قبل 1.3 بلا علامة tested، فتظهر «مش متحدد» ولا نخمّن."""
+    if task.get("status") == "open" and task.get("started_at"):
+        return "doing"
     if task.get("status") != "done":
         return task.get("status")
     return "tested" if task.get("tested") is True else "untested" if task.get("tested") is False else "done"
@@ -455,17 +462,23 @@ def _mark_item(task, ref, removed):
         item.pop("removed_at", None)
 
 
-def _check_steps(task, ids, done):
+def _mark_steps(task, ids, mark):
     if not isinstance(ids, list) or not ids:
         raise HubError("حدّد أرقام الفروع")
     steps = {x.get("id"): x for x in task_items(task, "steps")}
     for i in ids:
         if not isinstance(i, str) or i not in steps:
             raise HubError(f"الفرع {i} مش موجود في {task.get('id')}. الموجود: {'، '.join(map(str, steps)) or 'لا شيء'}", 404)
-        if not done:
+        if mark != "done":
             steps[i].pop("done_at", None)
-        elif not steps[i].get("done_at"):
-            steps[i]["done_at"] = _now()
+        if mark == "open":
+            steps[i].pop("started_at", None)
+        else:
+            steps[i].setdefault("done_at" if mark == "done" else "started_at", _now())
+    if mark == "start":                  # فرع بدأ = المهمة نفسها بدأت
+        if task.get("status") == "done":
+            raise HubError(f"{task.get('id')} مقفولة. رجّعها مفتوحة الأول", 409)
+        _set_status(task, DOING)
 
 
 def _task_fields(doc, task, body, by):
@@ -488,27 +501,28 @@ def _task_fields(doc, task, body, by):
     for key in TASK_ITEMS:
         if "add_" + key in body:
             _add_items(task, key, body["add_" + key], by)
-    if "done_steps" in body:
-        _check_steps(task, body["done_steps"], True)
-    if "reopen_steps" in body:
-        _check_steps(task, body["reopen_steps"], False)
+    for field, mark in STEP_MARKS.items():
+        if field in body:
+            _mark_steps(task, body[field], mark)
     if "remove_item" in body:
         _mark_item(task, body["remove_item"], True)
     if "restore_item" in body:
         _mark_item(task, body["restore_item"], False)
 
 
-ITEM_KEYS = {*("add_" + k for k in TASK_ITEMS), "done_steps", "reopen_steps", "remove_item", "restore_item"}
+STEP_MARKS = {"done_steps": "done", "reopen_steps": "open", "start_steps": "start"}
+ITEM_KEYS = {*("add_" + k for k in TASK_ITEMS), *STEP_MARKS, "remove_item", "restore_item"}
 
 
 def task_add(store, body):
     title = _text(body.get("title"), "المهمة", 500)
     priority = _choice(body.get("priority", "medium"), PRIORITY, "الأولوية")
+    doing = _choice(body.get("status", "open"), ("open", DOING), "الحالة") == DOING
 
     def fn(doc):
         tasks = _items(doc, "tasks", "tasks.json")
         task = {"id": _next_id(tasks, "T", 2), "title": title, "status": "open", "priority": priority, "evidence": "", "created_at": _now(),
-                **({"created_by": store.by} if store.by else {})}
+                **({"started_at": _now()} if doing else {}), **({"created_by": store.by} if store.by else {})}
         _task_fields(doc, task, body, store.by)
         tasks.append(task)
         doc["updated_at"] = _now()
@@ -532,7 +546,7 @@ def task_update(store, body):
         if "evidence" in body:
             task["evidence"] = _text(body["evidence"], "الدليل", 4000, required=False)
         if "status" in body:
-            _set_status(task, _choice(body["status"], TASK_STATUS, "الحالة"))
+            _set_status(task, _choice(body["status"], (*TASK_STATUS, DOING), "الحالة"))
         if "tested" in body:
             if type(body["tested"]) is not bool:
                 raise HubError("اتجرّبت ولا لأ: قيمة غير صحيحة")
@@ -547,6 +561,40 @@ def task_update(store, body):
     diff = store.change("tasks.json", "task_update", fn)
     _sync_counts(store)
     return diff[0][2] if diff else None
+
+
+def fill_hours(store):
+    """تواريخ محفوظة باليوم فقط (قبل 1.4، أو من محرر لسه مشغّل وسيط قديم): الساعة الحقيقية من changes.ndjson. اللي مالهاش سجل تفضل زي ما هي."""
+    day_only = [(t.get("id"), k) for t in _items(store._read("tasks.json")[0], "tasks", "tasks.json") for k in ("created_at", "done_at") if len(str(t.get(k) or "")) == 10]
+    if not day_only:
+        return
+    seen = {}
+    try:
+        with open(store._path("changes.ndjson"), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    x = json.loads(line)
+                    before, after = x.get("before") or {}, x.get("after") or {}
+                    if x["file"] == "tasks.json" and x["action"] == "task_add":
+                        seen.setdefault((x["id"], "created_at"), x["at"])
+                    if x["file"] == "tasks.json" and after.get("status") == "done" != before.get("status"):
+                        seen[x["id"], "done_at"] = x["at"]      # آخر قفل
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+    except OSError:
+        return
+
+    def fn(doc):
+        diff = []
+        for t in _items(doc, "tasks", "tasks.json"):
+            new = {k: at for k in ("created_at", "done_at") if len(str(t.get(k) or "")) == 10 and str(at := seen.get((t.get("id"), k)) or "").startswith(t[k] + " ")}
+            if new:
+                before = _copy(t)
+                t.update(new)
+                diff.append((t["id"], before, _copy(t)))
+        return diff
+    if any(key in seen for key in day_only):
+        store.change("tasks.json", "fill_hours", fn)
 
 
 def _list_name(items, body, me=None):
@@ -937,8 +985,8 @@ def build_report(tasks, notes, inbox):
     stale = [t for t in by["open"] if (_days_since(_created(t)) or 0) > STALE_DAYS]
     recent = [t for t in by["done"] if t.get("done_at") and _days_since(t["done_at"]) is not None and _days_since(t["done_at"]) < RECENT_DAYS]
     pending = [n for n in notes if note_status(n) == "pending"]
-    kind = {k: [t for t in by["done"] if task_state(t) == k] for k in ("tested", "untested", "done")}
-    counts = {"total": len(tasks), **{s: len(v) for s, v in by.items()},
+    kind = {k: [t for t in tasks if task_state(t) == k] for k in ("doing", "tested", "untested", "done")}
+    counts = {"total": len(tasks), **{s: len(v) for s, v in by.items()}, "doing": len(kind["doing"]),
               "tested": len(kind["tested"]), "untested": len(kind["untested"]), "unmarked": len(kind["done"]), "stale": len(stale), "recent_done": len(recent),
               "pending_notes": len(pending), "inbox": len(inbox)}
 
@@ -949,16 +997,17 @@ def build_report(tasks, notes, inbox):
         p = task_progress(t)
         return f"- {t.get('id')} · {t.get('title')}" + (f" ({p['done']} من {p['target']}، {p['percent']}%)" if p else "")
     text = [f"# تقرير المراجعة — {_now()}",
-            f"مفتوح {counts['open']} · خالص {counts['done']} (متجرّب {counts['tested']}، ما اتجرّبش {counts['untested']}، مش متحدد {counts['unmarked']}) · مؤجل {counts['deferred']} · منسي {counts['missed']} · الإجمالي {counts['total']}", ""]
+            f"مفتوح {counts['open']} (شغال دلوقتي {counts['doing']}) · خالص {counts['done']} (متجرّب {counts['tested']}، ما اتجرّبش {counts['untested']}، مش متحدد {counts['unmarked']}) · مؤجل {counts['deferred']} · منسي {counts['missed']} · الإجمالي {counts['total']}", ""]
     text += rows(f"مفتوح من أكتر من {STALE_DAYS} أيام", stale, lambda t: f"{one(t)} (من {_days_since(_created(t))} يوم)")
     text += rows("خالص وما اتجرّبش", kind["untested"], one)
-    text += rows("مفتوح", by["open"], one)
+    text += rows("شغال دلوقتي", kind["doing"], one)
+    text += rows("مفتوح", [t for t in by["open"] if t not in kind["doing"]], one)
     text += rows("منسي", by["missed"], one)
     text += rows("مؤجل", by["deferred"], one)
     text += rows(f"خلص آخر {RECENT_DAYS} أيام", recent, lambda t: f"{one(t)} — {TASK_STATE[task_state(t)]}")
     text += rows("ذاكرة مستنية اعتمادك", pending, lambda n: f"- {n.get('id')} · {str(n.get('text')).splitlines()[0][:160] if n.get('text') else ''}")
     text += rows("مهام وصلت ولسه ماتضمتش", inbox, lambda v: f"- {v['id']} · {v['text']}")
-    ids = {"stale": stale, "open": by["open"], "missed": by["missed"], "deferred": by["deferred"], "recent_done": recent, "untested": kind["untested"]}
+    ids = {"stale": stale, "doing": kind["doing"], "open": by["open"], "missed": by["missed"], "deferred": by["deferred"], "recent_done": recent, "untested": kind["untested"]}
     return {"counts": counts, "tasks": {k: [t.get("id") for t in v] for k, v in ids.items()},
             "pending_notes": [n.get("id") for n in pending], "text": "\n".join(text).strip() + "\n"}
 
@@ -1038,6 +1087,11 @@ class Server(ThreadingHTTPServer):
         known, version, until = self.synced
         if known == stamp and version == since and time.monotonic() < until:
             return {"changed": False}
+        try:
+            if known != stamp:
+                fill_hours(self.store)
+        except HubError:
+            pass                         # ملف تالف أو مشغول: الخطأ يظهر مع قراءة الصفحة نفسها
         state = build_state(self.store)
         self.synced = (stamp, state["version"], time.monotonic() + SYNC_FULL_S)
         return {"changed": False} if state["version"] == since else {"changed": True, "state": state}

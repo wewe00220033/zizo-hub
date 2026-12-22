@@ -6,123 +6,176 @@
 <title>Zizo Hub</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23e3b341'/%3E%3Cpath d='M9 10h14L9 22h14' fill='none' stroke='%2317191e' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style nonce="__NONCE__">
+/* كل لون ليه معنى واحد: دهبي = أزرار، أزرق = شغال دلوقتي وروابط، أخضر = خلص واتجرّب، برتقالي = مستني منك، بنفسجي = مؤجل، أحمر = مشكلة */
 :root {
-  --bg: #17191e; --panel: #1e2127; --raised: #272b33; --line: #31363f; --text: #ebe8e1; --muted: #a3a6ae;
-  --accent: #e3b341; --on-accent: #17191e; --open: #6cb2f2; --done: #63c98f; --deferred: #b3a1e6; --missed: #f0857d;
+  --bg: #16181d; --panel: #1e2127; --raised: #2a2e37; --line: #363b46; --text: #f1eee7; --muted: #b0b3bb;
+  --accent: #e9b949; --on-accent: #1d1600; --accent-ink: #e9b949;
+  --doing: #78baf6; --done: #62cd90; --warn: #f2a765; --deferred: #baa9ec; --missed: #f38b82;
   --shadow: 0 12px 40px rgb(0 0 0 / .45);
   color-scheme: dark;
 }
 [data-theme="light"] {
-  --bg: #f4f2ec; --panel: #fffefb; --raised: #ece9e0; --line: #dad6ca; --text: #22252b; --muted: #62656d;
-  --accent: #8a5f00; --on-accent: #ffffff; --open: #1b67ab; --done: #1d7a48; --deferred: #6549b3; --missed: #b53a31;
+  --bg: #f5f4f0; --panel: #ffffff; --raised: #edebe5; --line: #d9d6cd; --text: #1e2127; --muted: #595d66;
+  --accent: #f3bb35; --on-accent: #231a00; --accent-ink: #946400;
+  --doing: #1764ab; --done: #17774a; --warn: #a64c08; --deferred: #6748b8; --missed: #bb352b;
   --shadow: 0 12px 40px rgb(50 45 30 / .2);
   color-scheme: light;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.65 "Segoe UI", Tahoma, sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.7 "Segoe UI", Tahoma, sans-serif; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-svg.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+svg.i { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+bdi { unicode-bidi: isolate; }
+.whole { white-space: nowrap; }
+code { padding: 1px 6px; border-radius: 5px; background: var(--raised); font: .9em/1.5 Consolas, monospace; overflow-wrap: anywhere; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 
-.shell { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
-.side { position: sticky; top: 0; height: 100vh; padding: 22px 14px; background: var(--panel); border-inline-end: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
-.brand { display: flex; align-items: center; gap: 10px; padding: 0 10px 20px; font-size: 18px; font-weight: 700; }
-.brand span { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--accent); color: var(--on-accent); }
+.shell { display: grid; grid-template-columns: 226px minmax(0, 1fr); min-height: 100vh; }
+.side { position: sticky; top: 0; height: 100vh; padding: 22px 10px; background: var(--panel); border-inline-end: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 10px 20px; font-size: 19px; font-weight: 700; }
+.brand span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: var(--on-accent); }
 #nav { display: flex; flex-direction: column; gap: 4px; }
-.nav { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 9px; background: none; color: var(--muted); text-align: start; white-space: nowrap; }
+.nav { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 46px; padding: 8px 12px; border: 0; border-radius: 10px; background: none; color: var(--muted); text-align: start; white-space: nowrap; }
 .nav:hover { background: var(--raised); color: var(--text); }
 .nav[aria-selected="true"] { background: var(--raised); color: var(--text); font-weight: 600; }
-.nav[aria-selected="true"] svg { color: var(--accent); }
-.nav b { margin-inline-start: auto; min-width: 24px; padding: 0 7px; border-radius: 20px; background: var(--accent); color: var(--on-accent); font-size: 12px; line-height: 21px; text-align: center; }
+.nav[aria-selected="true"] svg { color: var(--accent-ink); }
+.nav b { margin-inline-start: auto; min-width: 26px; padding: 0 7px; border-radius: 20px; background: var(--warn); color: var(--bg); font-size: 13.5px; line-height: 23px; text-align: center; }
 .side .foot { margin-top: auto; }
+#more { display: none; }
 
-main { width: 100%; max-width: 1020px; margin: 0 auto; padding: 30px 30px 80px; }
-.head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 18px; }
-h1 { flex: 1; margin: 0; font-size: 25px; line-height: 1.3; }
-h2 { margin: 28px 0 10px; font-size: 16px; }
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--raised); white-space: nowrap; }
+main { width: 100%; max-width: 1060px; margin: 0 auto; padding: 28px 24px 80px; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
+h1 { flex: 1 0 auto; margin: 0; font-size: 27px; line-height: 1.3; }
+h2 { margin: 28px 0 10px; font-size: 17.5px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 6px 15px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); white-space: nowrap; }
 .btn:hover { border-color: var(--muted); }
-.btn.main { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
-.btn.main:hover { filter: brightness(1.08); }
-.btn.small { min-height: 32px; padding: 3px 10px; font-size: 13.5px; }
+.btn.main { border-color: transparent; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.main:hover { filter: brightness(1.07); }
+.btn.small { min-height: 36px; padding: 3px 12px; font-size: 15px; }
 .btn.ghost { border-color: transparent; background: none; color: var(--muted); }
 .btn.ghost:hover { background: var(--raised); color: var(--text); }
 .btn:disabled { opacity: .55; cursor: default; }
 
 .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
 .search { position: relative; flex: 1 1 220px; }
+.head .search { flex: 1 1 200px; max-width: 420px; }
 .search svg { position: absolute; inset-inline-start: 11px; top: 11px; color: var(--muted); }
-.search input[type="search"] { padding-inline-start: 38px; }
-input:placeholder-shown, textarea:placeholder-shown { direction: rtl; }
-input[type="text"], input[type="search"], input[type="number"], select, textarea { width: 100%; min-height: 40px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
-textarea { min-height: 104px; resize: vertical; line-height: 1.7; }
+.search input[type="search"] { padding-inline-start: 40px; }
+input[type="text"], input[type="search"], input[type="number"], select, textarea { width: 100%; min-height: 42px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+textarea { min-height: 104px; max-height: 46vh; resize: vertical; line-height: 1.75; field-sizing: content; }
 ::placeholder { color: var(--muted); opacity: 1; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { min-height: 34px; padding: 3px 13px; border: 1px solid var(--line); border-radius: 20px; background: none; color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; font-size: 15.5px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 20px; background: none; color: var(--muted); }
 .chip:hover { color: var(--text); border-color: var(--muted); }
-.chip[aria-pressed="true"] { border-color: var(--text); background: var(--text); color: var(--bg); }
-.chip i { display: inline-block; font-style: normal; opacity: .75; margin-inline-start: 5px; }
+.chip[aria-pressed="true"] { border-color: var(--text); background: var(--text); color: var(--bg); font-weight: 600; }
+.chip i { font-style: normal; opacity: .8; font-variant-numeric: tabular-nums; }
 
-.kbd { margin-inline-start: auto; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; font-size: 11.5px; line-height: 19px; direction: ltr; }
-.filters select { width: auto; min-width: 128px; min-height: 34px; padding: 3px 10px; }
+.kbd { margin-inline-start: auto; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; font-size: 12.5px; line-height: 20px; direction: ltr; }
+.filters { display: flex; gap: 8px; }
+.filters:empty { display: none; }
+.filters select { width: 128px; }
 
-.quick { display: flex; gap: 8px; margin-bottom: 16px; }
-.quick select { width: 118px; flex: none; }
+.quick { display: flex; gap: 8px; margin-bottom: 14px; }
+.quick select { width: 126px; flex: none; }
 
-.list { border: 1px solid var(--line); border-radius: 13px; background: var(--panel); overflow: hidden; }
-.row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 13px 15px; }
+.list { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); overflow: hidden; }
+.row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 13px; align-items: start; padding: 15px 16px; }
 .row + .row { border-top: 1px solid var(--line); }
+.row.is-doing { background: color-mix(in srgb, var(--doing) 8%, transparent); }
+.row.is-doing::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; width: 4px; background: var(--doing); }
 .row .t { overflow-wrap: anywhere; white-space: pre-wrap; text-align: right; }
-.row.is-done .t { color: var(--muted); }
+.row > div > .t { font-size: 16.5px; }
+.row.is-done > div > .t { color: var(--muted); }
 .flash { animation: flash 1.8s ease-out; }
 @keyframes flash { from, 35% { background: color-mix(in srgb, var(--accent) 26%, transparent); } }
-.prog { display: flex; align-items: center; gap: 10px; max-width: 360px; margin-top: 6px; color: var(--muted); font-size: 13px; white-space: nowrap; }
-progress { appearance: none; flex: 1; width: 100%; min-width: 90px; height: 7px; border: 0; border-radius: 9px; background: var(--raised); overflow: hidden; }
+.prog { display: flex; align-items: center; gap: 10px; max-width: 380px; margin-top: 6px; color: var(--muted); font-size: 14.5px; white-space: nowrap; }
+progress { appearance: none; flex: 1; width: 100%; min-width: 90px; height: 8px; border: 0; border-radius: 9px; background: var(--raised); overflow: hidden; }
 progress::-webkit-progress-bar { background: var(--raised); }
-progress::-webkit-progress-value { border-radius: 9px; background: var(--open); }
-progress::-moz-progress-bar { background: var(--open); }
-.links { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; font-size: 13.5px; }
+progress::-webkit-progress-value { border-radius: 9px; background: var(--doing); }
+progress::-moz-progress-bar { background: var(--doing); }
+progress[value="100"]::-webkit-progress-value { background: var(--done); }
+.links { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; font-size: 15px; }
 .links > * { overflow-wrap: anywhere; }
-.linkish { padding: 0; border: 0; background: none; color: var(--open); text-align: start; text-decoration: underline; }
-.meta { display: flex; flex-wrap: wrap; gap: 3px 12px; margin-top: 3px; color: var(--muted); font-size: 13px; }
-.meta .warn { color: var(--missed); }
-.meta .hi { color: var(--accent); }
+.linkish { padding: 0; border: 0; background: none; color: var(--doing); text-align: start; text-decoration: underline; }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 14px; margin-top: 4px; color: var(--muted); font-size: 14.5px; }
+.meta .warn { color: var(--warn); }
+.meta .bad { color: var(--missed); }
+.meta .hi { color: var(--text); font-weight: 600; }
+.meta .time { display: inline-flex; align-items: center; gap: 6px; }
+.meta .time svg { width: 16px; height: 16px; }
+.meta .now { color: var(--doing); font-weight: 600; }
 .acts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
-.acts select { width: auto; min-height: 32px; padding: 2px 8px; font-size: 13.5px; background: var(--raised); }
-.tick { display: grid; place-items: center; width: 24px; height: 24px; margin-top: 1px; padding: 0; border: 2px solid var(--muted); border-radius: 50%; background: none; color: transparent; }
-.tick svg { width: 14px; height: 14px; stroke-width: 3; }
-.tick:hover { border-color: var(--done); color: var(--done); }
-.tick.done { color: var(--muted); }
-.tick.tested { border-color: var(--done); background: var(--done); color: var(--panel); }
-.tick.untested { border-color: var(--accent); color: var(--accent); }
-.tick.deferred { border-color: var(--deferred); border-style: dashed; }
-.tick.missed { border-color: var(--missed); }
-details.ev { margin-top: 5px; font-size: 13.5px; color: var(--muted); }
-details.ev summary { width: max-content; cursor: pointer; }
-details.ev summary::marker { color: var(--muted); }
-details.ev div { margin-top: 4px; padding: 8px 11px; border-radius: 8px; background: var(--bg); overflow-wrap: anywhere; white-space: pre-wrap; }
-.empty { padding: 38px 20px; text-align: center; color: var(--muted); }
-.empty b { display: block; margin-bottom: 3px; color: var(--text); font-size: 16px; }
 
-.notice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 11px; margin-bottom: 14px; padding: 12px 15px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); }
+/* الدواير: متقطعة = لسه، نصها مليان وبتلف = شغال، صح = خلص */
+.tick { position: relative; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 2px dashed var(--muted); border-radius: 50%; background: none; color: transparent; }
+.tick svg { width: 16px; height: 16px; stroke-width: 3; }
+button.tick:hover { border-color: var(--text); }
+button.tick::after { content: ""; position: absolute; inset: -9px; }
+.tick.doing { border: 2px solid var(--doing); }
+.tick.doing::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: linear-gradient(90deg, var(--doing) 50%, transparent 50%); animation: spin 2.6s linear infinite; }
+.tick.doing svg { display: none; }
+@keyframes spin { to { rotate: 1turn; } }
+.tick.done { border: 2px solid var(--muted); color: var(--muted); }
+.tick.tested { border: 2px solid var(--done); background: var(--done); color: var(--panel); }
+.tick.untested { border: 2px solid var(--warn); color: var(--warn); }
+.tick.deferred { border: 2px solid var(--deferred); color: var(--deferred); }
+.tick.missed { border: 2px solid var(--missed); color: var(--missed); }
+.steps .tick, .items .tick { flex: none; width: 23px; height: 23px; margin-top: 2px; }
+.steps .tick svg, .items .tick svg { width: 13px; height: 13px; }
+.menu .tick, .chip .tick { flex: none; width: 19px; height: 19px; }
+.menu .tick svg, .chip .tick svg { width: 11px; height: 11px; }
+.menu .tick::before, .chip .tick::before { animation: none; }
+.chip .tick { width: 15px; height: 15px; }
+.chip .tick svg { width: 8px; height: 8px; }
+.chip .tick::before { inset: 2px; }
+.chip[aria-pressed="true"] .tick { display: none; }
+
+details.ev, details.plan { margin-top: 7px; font-size: 15px; color: var(--muted); }
+details.ev summary { width: max-content; max-width: 100%; cursor: pointer; }
+details summary::marker { color: var(--muted); }
+details.ev > div { margin-top: 5px; padding: 10px 13px; border-radius: 10px; background: var(--bg); overflow-wrap: anywhere; white-space: pre-wrap; }
+details.plan { max-width: 640px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+details.plan summary { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 5px 13px; cursor: pointer; list-style: none; }
+details.plan summary::-webkit-details-marker { display: none; }
+details.plan .prog { flex: 1; margin: 0; }
+details.plan .chev { display: grid; color: var(--muted); rotate: -90deg; }
+details.plan:not([open]) .chev { rotate: 0deg; }
+details.plan[open] summary { border-bottom: 1px solid var(--line); }
+.steps, .items { margin: 0; padding: 0; list-style: none; }
+details.plan .steps { padding: 7px 13px 9px; }
+.steps li { display: flex; align-items: flex-start; gap: 10px; padding: 5px 0; color: var(--text); }
+.steps li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.steps li small { flex: none; color: var(--muted); font-size: 14px; line-height: 27px; }
+.steps .ok > div { color: var(--muted); }
+.steps .now > div { font-weight: 600; }
+.steps .now small { color: var(--doing); }
+.go { flex: none; min-width: 44px; line-height: 27px; font-size: 15px; text-align: end; }
+.empty { padding: 38px 20px; text-align: center; color: var(--muted); }
+.empty b { display: block; margin-bottom: 3px; color: var(--text); font-size: 17px; }
+
+.notice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 11px; margin-bottom: 14px; padding: 12px 15px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .notice.bad { border-color: var(--missed); }
 .notice.bad > svg { color: var(--missed); }
-.notice.inbox { border-color: var(--accent); }
-.notice.inbox > svg { color: var(--accent); }
+.notice.ask { border-color: var(--warn); }
+.notice.ask > svg { color: var(--warn); }
 .inbox-item { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; padding: 7px 0; }
 .inbox-item span { overflow-wrap: anywhere; }
 
-.tag { display: inline-block; padding: 0 9px; border: 1px solid var(--line); border-radius: 20px; font-size: 12.5px; line-height: 22px; color: var(--muted); white-space: nowrap; }
-.tag.approved { color: var(--done); border-color: currentColor; }
-.tag.tested { color: var(--done); border-color: currentColor; }
-.tag.untested, .tag.pending { color: var(--accent); border-color: currentColor; }
-.tag.risk { color: var(--missed); border-color: currentColor; }
-.steps { margin: 9px 0 0; padding-inline-start: 22px; }
-.steps li { margin-bottom: 4px; overflow-wrap: anywhere; }
-.path { direction: ltr; text-align: right; font: 13px/1.6 Consolas, monospace; color: var(--muted); overflow-wrap: anywhere; }
-a { color: var(--open); }
+.tag { display: inline-block; padding: 0 10px; border: 1px solid var(--line); border-radius: 20px; font-size: 14px; line-height: 24px; color: var(--muted); white-space: nowrap; }
+.tag.doing { color: var(--doing); border-color: currentColor; font-weight: 600; }
+.tag.deferred { color: var(--deferred); border-color: currentColor; }
+.tag.missed { color: var(--missed); border-color: currentColor; }
+.tag.approved, .tag.tested { color: var(--done); border-color: currentColor; }
+.tag.untested, .tag.pending { color: var(--warn); border-color: currentColor; }
+.numbered { margin: 9px 0 0; padding: 0; list-style: none; counter-reset: n; }
+.numbered li { position: relative; margin-bottom: 7px; padding-inline-start: 36px; overflow-wrap: anywhere; counter-increment: n; }
+.numbered li::before { content: counter(n); position: absolute; inset-inline-start: 0; top: 1px; width: 25px; height: 25px; border-radius: 50%; background: var(--raised); font-size: 14px; line-height: 25px; text-align: center; }
+.when { margin-top: 7px; padding: 7px 12px; border-radius: 9px; background: var(--bg); }
+.when b { color: var(--muted); font-weight: 600; }
+.path { direction: ltr; text-align: right; font: 14.5px/1.6 Consolas, monospace; color: var(--muted); overflow-wrap: anywhere; }
+a { color: var(--doing); }
 .tree { margin: 0; padding: 0; list-style: none; }
 .tree .tree { margin-inline-start: 12px; padding-inline-start: 12px; border-inline-start: 1px solid var(--line); }
 .row > .branch { grid-column: 1 / -1; margin-top: 2px; padding: 8px; border-radius: 10px; background: var(--bg); }
@@ -130,73 +183,95 @@ a { color: var(--open); }
 .hint { margin: -4px 0 12px; }
 .leaf { display: flex; align-items: center; gap: 4px; border-radius: 8px; }
 .leaf:hover { background: var(--raised); }
-.twig { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; min-height: 34px; padding: 3px 8px; border: 0; border-radius: 8px; background: none; text-align: start; }
+.twig { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; min-height: 36px; padding: 3px 8px; border: 0; border-radius: 8px; background: none; text-align: start; }
 .twig bdi { min-width: 0; overflow-wrap: anywhere; }
 .twig svg { color: var(--muted); }
 span.twig { padding-inline-start: 34px; }
 .twig .chev { width: 18px; height: 18px; display: grid; }
 .twig[aria-expanded="true"] .chev { rotate: -90deg; }
-.twig[aria-expanded] .chev + svg { color: var(--accent); }
 .mini { display: grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); }
-.mini:hover { background: var(--panel); color: var(--text); }
-.mini svg { width: 16px; height: 16px; }
+.mini:hover { background: var(--raised); color: var(--text); }
+.mini svg { width: 17px; height: 17px; }
 
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 1px; border: 1px solid var(--line); border-radius: 13px; background: var(--line); overflow: hidden; }
-.stat { padding: 13px 16px; background: var(--panel); }
-.stat strong { display: block; font-size: 27px; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.stat span { color: var(--muted); font-size: 13.5px; }
-.stat.open strong { color: var(--open); } .stat.tested strong { color: var(--done); } .stat.untested strong { color: var(--accent); }
+.stats { display: flex; flex-wrap: wrap; gap: 10px; }
+.stat { flex: 1 1 21%; padding: 12px 16px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel); }
+.stat strong { display: block; font-size: 29px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.stat span { color: var(--muted); font-size: 15px; }
+.stat.doing strong { color: var(--doing); } .stat.tested strong { color: var(--done); } .stat.untested strong, .stat.ask strong { color: var(--warn); }
 .stat.deferred strong { color: var(--deferred); } .stat.missed strong { color: var(--missed); }
+.stat.zero strong { color: var(--muted); }
 
-dialog { width: min(560px, calc(100vw - 28px)); max-height: calc(100vh - 40px); padding: 22px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+.menu { position: fixed; inset: auto; min-width: 214px; max-width: calc(100vw - 16px); margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+.menu button { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 42px; padding: 5px 11px; border: 0; border-radius: 9px; background: none; text-align: start; }
+.menu button:hover, .menu button:focus-visible { background: var(--raised); outline-offset: -2px; }
+.menu button[aria-checked="true"] { font-weight: 600; }
+.menu button[aria-checked="true"]::after { content: "دلوقتي"; margin-inline-start: auto; color: var(--muted); font-size: 14px; font-weight: 400; }
+.menu b { margin-inline-start: auto; color: var(--warn); font-size: 14px; }
+
+dialog { width: min(600px, calc(100vw - 28px)); max-height: calc(100vh - 40px); padding: 0 22px 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
 dialog::backdrop { background: rgb(0 0 0 / .55); }
-dialog h2 { margin: 0 0 14px; font-size: 18px; }
+.dlg-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; margin: 0 -22px 12px; padding: 14px 22px 10px; background: var(--panel); }
+dialog h2 { margin: 0; font-size: 19px; }
 .field { display: block; margin-bottom: 13px; }
-.field > span { display: block; margin-bottom: 4px; font-size: 13.5px; color: var(--muted); }
+.field > span { display: block; margin-bottom: 4px; font-size: 15px; color: var(--muted); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.two.wide { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 12px; }
-.short-text { min-height: 66px; }
+.two.wide { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0 12px; }
+.short-text { min-height: 70px; }
 .err { margin: 0 0 12px; color: var(--missed); }
 .part { margin-bottom: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-.part h3 { display: flex; align-items: center; gap: 12px; margin: 0 0 6px; font-size: 14.5px; }
+.part h3 { display: flex; align-items: center; gap: 12px; margin: 0 0 6px; font-size: 16px; }
 .part h3 .prog { flex: 1; margin: 0; font-weight: 400; }
-.items { max-height: 190px; margin: 0 0 8px; padding: 0; overflow-y: auto; list-style: none; }
-.items li { display: flex; align-items: flex-start; gap: 6px; padding: 3px 0; }
+.items { max-height: 260px; margin: 0 0 8px; overflow-y: auto; }
+.items li { display: flex; align-items: flex-start; gap: 9px; padding: 4px 0; }
 .items li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.items .meta { display: inline-flex; margin: 0; margin-inline-start: 10px; font-size: 12.5px; }
-.steps { margin: 4px 0 0; padding: 0; list-style: none; }
-.steps li { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; }
-details.ev .steps li > div { flex: 1; min-width: 0; margin: 0; padding: 0; background: none; color: var(--text); }
-details.ev .steps .ok > div { color: var(--muted); text-decoration: line-through; }
-.steps .tick, .items .tick { flex: none; width: 20px; height: 20px; }
-.steps .tick svg, .items .tick svg { width: 11px; height: 11px; }
+.items .meta { display: inline-flex; margin: 0; margin-inline-start: 10px; font-size: 14px; }
+.items small { flex: none; color: var(--muted); font-size: 14px; line-height: 27px; }
+.items .now small { color: var(--doing); }
 .items .gone > div { color: var(--muted); text-decoration: line-through; }
 .adder { display: flex; gap: 8px; }
 .adder input { flex: 1; min-width: 0; }
 .adder .short { flex: 0 1 34%; }
-.hit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); }
-.hit > div { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.hit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.hit > div { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 dialog.top { margin-top: 9vh; }
 .dlg-acts { display: flex; flex-wrap: wrap; gap: 8px; position: sticky; bottom: -22px; margin: 6px -22px -22px; padding: 12px 22px 18px; background: var(--panel); }
 
-#toast { display: flex; align-items: center; gap: 12px; position: fixed; bottom: 22px; left: 50%; translate: -50% 0; max-width: calc(100vw - 30px); padding: 10px 18px; border-radius: 10px; background: var(--text); color: var(--bg); box-shadow: var(--shadow); z-index: 5; }
+#toast { display: flex; align-items: center; gap: 12px; position: fixed; bottom: 22px; left: 50%; translate: -50% 0; max-width: calc(100vw - 30px); padding: 10px 18px; border-radius: 12px; background: var(--text); color: var(--bg); box-shadow: var(--shadow); z-index: 5; }
 
+.row.plain { grid-template-columns: minmax(0, 1fr) auto; }
 @media (max-width: 760px) {
   .shell { display: block; }
-  .side { position: sticky; z-index: 3; height: auto; flex-direction: row; gap: 4px; padding: 8px 10px; overflow-x: auto; border: 0; border-bottom: 1px solid var(--line); }
-  .brand { display: none; }
-  #nav { flex-direction: row; }
-  .nav { width: auto; }
-  .side .foot { margin: 0; }
-  main { padding: 20px 14px 80px; }
-  .row { grid-template-columns: auto minmax(0, 1fr); }
+  .side { position: sticky; z-index: 3; height: auto; flex-direction: row; gap: 2px; padding: 7px 8px; border: 0; border-bottom: 1px solid var(--line); }
+  .brand, .side .foot, .kbd, .nav .wide { display: none; }
+  #nav { flex: 1; min-width: 0; flex-direction: row; }
+  .nav { width: auto; padding: 8px 10px; gap: 8px; }
+  #nav .nav:not(.keep):not([aria-selected="true"]) { display: none; }
+  #quick { order: 1; }
+  #nav .nav > svg, #quick > span, #more > span { display: none; }
+  #nav .nav { min-width: 0; }
+  #nav .nav > span { overflow: hidden; text-overflow: ellipsis; }
+  #quick, #more { flex: none; justify-content: center; width: 46px; padding: 0; }
+  #more { display: flex; order: 2; }
+  main { padding: 14px 14px 80px; }
+  .head, .quick, .bar { margin-bottom: 10px; }
+  h1 { font-size: 23px; }
+  .head .search { flex: 1 1 180px; max-width: none; }
+  .manage { display: none; }
+  .chips { font-size: 15px; }
+  .chip { min-height: 34px; padding: 2px 8px; }
+  .row { grid-template-columns: auto minmax(0, 1fr); padding: 14px 13px; }
   .row .acts { grid-column: 2; justify-content: flex-start; }
-  .kbd { display: none; }
+  .row.plain { grid-template-columns: minmax(0, 1fr); }
+  .row.plain .acts { grid-column: 1; }
+  .filters { flex: 1 1 100%; order: 4; }
+  .filters select { flex: 1; }
+  .stat { flex-basis: 40%; }
+  .steps li, .items li { flex-wrap: wrap; }
+  .steps li > div, .items li > div { flex: 1 1 60%; }
+  .steps li small, .items li small { flex: 1 1 60%; order: 3; margin: -4px 0 2px; margin-inline-start: 33px; line-height: 1.5; }
 }
-@media (prefers-reduced-motion: reduce) { .flash { animation-timing-function: steps(1); } }
-.row.plain { grid-template-columns: minmax(0, 1fr) auto; }
-@media (max-width: 760px) { .row.plain { grid-template-columns: minmax(0, 1fr); } .row.plain .acts { grid-column: 1; } }
+@media (prefers-reduced-motion: reduce) { .flash { animation-timing-function: steps(1); } .tick.doing::before { animation: none; } }
 </style>
 </head>
 <body>
@@ -219,15 +294,21 @@ dialog.top { margin-top: 9vh; }
   <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3.5L5.5 13.5H11L10 20.5l8-10.5h-5.5z"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M4.5 10h10a5 5 0 010 10H9M8.5 6l-4 4 4 4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M16.5 5.5v13L6.5 12z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 7v10M15 7v10"/></symbol>
+  <symbol id="i-bang" viewBox="0 0 24 24"><path d="M12 5.5v8M12 18v.3"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></symbol>
   <symbol id="i-z" viewBox="0 0 24 24"><path d="M6.5 7h11l-11 10h11"/></symbol>
 </svg>
 
 <div class="shell">
   <div class="side">
     <div class="brand"><span><svg class="i"><use href="#i-z"/></svg></span>Zizo Hub</div>
-    <button class="nav" id="quick" type="button" title="إضافة سريعة (Ctrl+K)"><svg class="i"><use href="#i-bolt"/></svg>إضافة سريعة<span class="kbd">Ctrl K</span></button>
+    <button class="nav" id="quick" type="button" title="إضافة سريعة (Ctrl+K)" aria-label="إضافة سريعة"><svg class="i"><use href="#i-bolt"/></svg><span>إضافة سريعة</span><span class="kbd">Ctrl K</span></button>
     <div role="tablist" aria-label="الأقسام" aria-orientation="vertical" id="nav"></div>
     <button class="nav foot" id="theme" type="button"><svg class="i"><use href="#i-sun"/></svg>فاتح / غامق</button>
+    <button class="nav" id="more" type="button" aria-haspopup="menu" title="المزيد" aria-label="المزيد"><svg class="i"><use href="#i-more"/></svg><span>المزيد</span></button>
   </div>
   <main>
     <div id="alerts" aria-live="polite"></div>
@@ -236,15 +317,35 @@ dialog.top { margin-top: 9vh; }
 </div>
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" hidden></div>
+<div id="menu" class="menu" role="menu" popover></div>
 
 <script nonce="__NONCE__">
 "use strict";
 const $ = (id) => document.getElementById(id);
+/* «الذاكرة والقرارات» بتبقى «الذاكرة» لما النافذة تضيق */
+const short = (label) => { const [a, b] = label.split(/(?= وال)/); return h("span", null, a, b && h("span", { class: "wide" }, b)); };
 const TABS = [["tasks", "المهام"], ["memory", "الذاكرة والقرارات"], ["recipe", "الوصفات"], ["folder", "المسارات والأدوات"], ["report", "تقرير المراجعة"]];
 const F = { tasks: { q: "", s: "open", section: "all", type: "all" }, memory: { q: "", s: "live", c: "all" }, recipe: { q: "", s: "live" }, folder: { q: "", s: "all" } };
-const SYNC_MS = 3000, OPEN = new Set();          // OPEN: التفاصيل المفتوحة تفضل مفتوحة بعد التحديث
+const SYNC_MS = 3000, OPEN = new Map();          // OPEN: اللي المستخدم فتحه أو قفله بنفسه يفضل كده بعد التحديث
 let S = null, tab = "tasks", offline = false, busy = false, onData = null;
 
+/* ---------- الاتجاه ----------
+   جملة فيها أي حرف عربي اتجاهها من اليمين حتى لو بدأت بكلمة إنجليزية، وكل كلمة إنجليزية أو مسار أو رقم مركّب معزول لوحده.
+   من غير العزل، «‎(3)» اللي بعد كلمة إنجليزية بتتنقل للناحية التانية */
+const dirOf = (text) => !text || /[\u0600-\u06ff]/.test(text) ? "rtl" : "ltr";
+const RUN = /`[^`\n]+`|https?:\/\/[^\s،؛»]+|[A-Za-z]:[\\/][^\s«»،؛()`]*|[\w.-]+(?:\\[\w.\u0600-\u06ff-]+)+|[!-'*-_a-~]+(?: [!-'*-_a-~]+)*/g;
+function prose(text) {
+  const all = String(text ?? ""), out = [];
+  let at = 0;
+  for (const m of all.matchAll(RUN)) {
+    const code = m[0][0] === "`"; let run = code ? m[0] : m[0].replace(/^(?::(?!\d)|["'|=*,;!?&])+ ?|[ "'|=*.,;:!?&+-]+$/g, ""), from = m.index + m[0].indexOf(run);
+    if (/\/[\u0600-\u06ff]/.test(all.substr(from + run.length - 1, 2))) run = run.slice(0, -1);      // «done_at/مدة»: الشرطة بين كلمتين، مش آخر مسار
+    if (!code && !/[A-Za-z]|\d[^\d\s]\d|[+:-]\d/.test(run)) continue;
+    out.push(all.slice(at, from), h(code ? "code" : "bdi", { dir: "ltr", class: run.length < 25 && !run.includes(" ") ? "whole" : null }, code ? run.slice(1, -1) : run));
+    at = from + run.length;
+  }
+  return [...out, all.slice(at)];
+}
 /* ---------- أدوات ---------- */
 function h(tag, props, ...kids) {              // كل النصوص تمر كنص، ولا يوجد innerHTML في الصفحة
   const el = document.createElement(tag);
@@ -256,8 +357,11 @@ function h(tag, props, ...kids) {              // كل النصوص تمر كن�
     else el.setAttribute(k, v === true ? "" : v);
   }
   el.append(...kids.flat(9).filter((x) => x != null && x !== false && x !== ""));
-  // جملة عربية تبدأ بكلمة إنجليزية تظل من اليمين. الاتجاه التلقائي للمتصفح يعكس ترتيبها
-  if (el.dir === "auto" && !/^(input|textarea)$/.test(tag)) el.dir = /[\u0600-\u06ff]/.test(el.textContent) ? "rtl" : "ltr";
+  if (el.dir === "auto") {                      // الاتجاه التلقائي للمتصفح بيبص على أول حرف بس، فيقلب جملة عربية بدأت بكلمة إنجليزية
+    const typed = /^(input|textarea)$/.test(tag), set = () => { el.dir = dirOf(typed ? el.value : el.textContent); };
+    if (typed) el.addEventListener("input", set);
+    set();
+  }
   return el;
 }
 function icon(name) {
@@ -265,6 +369,21 @@ function icon(name) {
   s.setAttribute("class", "i"); s.setAttribute("aria-hidden", "true"); u.setAttribute("href", "#i-" + name); s.append(u);
   return s;
 }
+/* قايمة منسدلة واحدة للبرنامج كله: [النص، الفعل، الأيقونة، مختارة؟، رقم] */
+function openMenu(from, name, items) {
+  const m = $("menu");
+  m.setAttribute("aria-label", name);
+  m.replaceChildren(...items.map(([label, run, ic, on, n]) => h("button", { type: "button", role: on == null ? "menuitem" : "menuitemradio", "aria-checked": on == null ? null : String(on), onclick: () => { m.hidePopover(); run(); } }, ic, label, n ? h("b", null, n) : null)));
+  m.showPopover();
+  const at = from.getBoundingClientRect(), box = m.getBoundingClientRect(), under = at.bottom + 6 + box.height < innerHeight;
+  m.style.top = `${Math.max(8, under ? at.bottom + 6 : at.top - box.height - 6)}px`;
+  m.style.left = `${Math.min(innerWidth - box.width - 8, Math.max(8, at.right - box.width))}px`;
+  (m.querySelector('[aria-checked="true"]') || m.firstChild).focus();
+}
+$("menu").addEventListener("keydown", (e) => {
+  const all = [...$("menu").children], step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (step) { e.preventDefault(); all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus(); }
+});
 const btn = (label, onclick, cls = "small", ic) => h("button", { type: "button", class: "btn " + cls, onclick }, ic && icon(ic), label);
 const norm = (s) => String(s ?? "").toLowerCase().replace(/[\u064b-\u0652\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه");
 const hit = (q, ...fields) => { const all = norm(fields.flat(9).join(" ")); return norm(q).split(/\s+/).every((w) => all.includes(w)); };
@@ -277,6 +396,17 @@ function day(d) {
   return `\u2067${+m[3]} ${month}${m[1] === S.today.slice(0, 4) ? "" : " " + m[1]}${time}\u2069`;      // معزول من اليمين، وإلا لزق رقم اليوم في كلمة إنجليزية قبله
 }
 const stamps = (text) => text.replace(/^\d{4}-\d\d-\d\d(?: \d\d:\d\d)?(?= — )/gm, day);        // تواريخ الدليل للعرض بس، والمحفوظ زي ما هو
+/* المدة بين وقتين متسجلين بالساعة. لو واحد منهم يوم بس، مفيش مدة */
+const NOUN = [["دقيقة", "دقيقتين", "دقايق"], ["ساعة", "ساعتين", "ساعات"], ["يوم", "يومين", "أيام"]];
+const count = (n, [one, two, few]) => n === 1 ? one : n === 2 ? two : `${n} ${n <= 10 ? few : one}`;
+function lasted(from, to) {
+  const [a, b] = [from, to].map((d) => String(d || "").length >= 16 ? Date.parse(d.replace(" ", "T")) : NaN), min = Math.round((b - a) / 60000);
+  if (!(min >= 0)) return "";
+  if (!min) return "أقل من دقيقة";
+  const parts = [min % 60, Math.floor(min / 60) % 24, Math.floor(min / 1440)].map((n, i) => n && count(n, NOUN[i])).reverse().filter(Boolean);
+  return parts.slice(0, 2).join(" و");
+}
+const nowText = () => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 const daysAgo = (n) => n === 0 ? "النهارده" : n === 1 ? "من امبارح" : n === 2 ? "من يومين" : n <= 10 ? `من ${n} أيام` : `من ${n} يوم`;
 
 let toastTimer;
@@ -347,10 +477,14 @@ function nav() {
   const c = S.report.counts, badge = { tasks: c.inbox, memory: c.pending_notes, report: c.stale };
   const had = $("nav").contains(document.activeElement);
   $("nav").replaceChildren(...TABS.map(([id, label]) => h("button", {
-    type: "button", role: "tab", class: "nav", "aria-selected": String(id === tab), tabindex: id === tab ? 0 : -1, onclick: () => setTab(id),
-  }, icon(id), label, badge[id] ? h("b", { title: { tasks: "مهام جديدة وصلت", memory: "مستنية اعتمادك", report: "مفتوحة من فترة" }[id] }, badge[id]) : null)));
+    type: "button", role: "tab", class: "nav" + (["tasks", "memory"].includes(id) ? " keep" : ""), "aria-selected": String(id === tab), tabindex: id === tab ? 0 : -1, onclick: () => setTab(id),
+  }, icon(id), short(label), badge[id] ? h("b", { title: { tasks: "مهام جديدة وصلت", memory: "مستنية اعتمادك", report: "مفتوحة من فترة" }[id] }, badge[id]) : null)));
   if (had) $("nav").querySelector('[aria-selected="true"]').focus();
 }
+$("more").addEventListener("click", (e) => {     // النافذة الضيقة: باقي الأقسام ظاهرين باسمهم، مش مستخبيين
+  const c = S.report.counts, badge = { memory: c.pending_notes, report: c.stale };
+  openMenu(e.currentTarget, "المزيد", [...TABS.map(([id, label]) => [label, () => setTab(id), icon(id), id === tab, badge[id]]), ["الأقسام والأنواع", manageLists, icon("tasks")], ["فاتح / غامق", () => $("theme").click(), icon("sun")]]);
+});
 $("nav").addEventListener("keydown", (e) => {
   const step = { ArrowDown: 1, ArrowLeft: 1, ArrowUp: -1, ArrowRight: -1 }[e.key];
   if (!step) return;
@@ -378,14 +512,16 @@ const search = (key, ph) => h("label", { class: "search" }, icon("search"),
   h("input", { type: "search", placeholder: ph, "aria-label": ph, value: F[key].q, oninput: (e) => { F[key].q = e.target.value; render(); } }));
 const chips = (key, field, opts) => h("div", { class: "chips" }, opts.map(([v, label, n]) => h("button", {
   type: "button", class: "chip", "aria-pressed": String(F[key][field] === v), onclick: () => { F[key][field] = v; render(); },
-}, label, n != null && h("i", null, n))));
+}, key === "tasks" && v !== "all" && ring(v, { "aria-hidden": "true" }), label, n != null && h("i", null, n))));
 const empty = (head, text) => h("div", { class: "list" }, h("div", { class: "empty" }, h("b", null, head), text));
+const ring = (state, attrs, tag = "span") => h(tag, { ...attrs, class: "tick " + state }, icon({ deferred: "pause", missed: "bang" }[state] || "check"));
 const listOf = (rows, none) => rows.length ? h("div", { class: "list" }, rows) : none;
 
 /* ---------- نموذج عام ---------- */
 function field(label, control) { return h("label", { class: "field" }, h("span", null, label), control); }
 const select = (map, value, attrs) => h("select", attrs, Object.entries(map).map(([v, l]) => h("option", { value: v, selected: v === value }, l)));
 const options = (map, value) => { const s = select(map, value); s.value = value; return s; };
+const dlgHead = (name) => h("div", { class: "dlg-head" }, h("h2", null, name), mini("اقفل", "x", () => $("dlg").close()));
 function form(name, fields, actions, cancel = "إلغاء") {
   const d = $("dlg"), err = h("p", { class: "err", role: "alert", hidden: true });
   const run = async (fn, b, stay) => {
@@ -393,7 +529,7 @@ function form(name, fields, actions, cancel = "إلغاء") {
     try { if (await fn() !== false && !stay) d.close(); } catch (e) { err.textContent = e.message; err.hidden = false; err.scrollIntoView({ block: "nearest" }); } finally { if (b) b.disabled = false; }
   };
   d.className = "";
-  d.replaceChildren(h("h2", null, name), ...fields, err, h("div", { class: "dlg-acts" },
+  d.replaceChildren(dlgHead(name), ...fields, err, h("div", { class: "dlg-acts" },
     actions.map(([label, fn, cls]) => h("button", { type: "button", class: "btn " + (cls || ""), onclick: (e) => run(fn, e.currentTarget) }, label)),
     h("button", { type: "button", class: "btn ghost", onclick: () => d.close() }, cancel)));
   d.showModal();
@@ -408,49 +544,76 @@ const onEnter = (el, fn) => { el.addEventListener("keydown", (e) => { if (e.key 
 const taskOf = (id) => S.tasks.find((t) => t.id === id);
 const listName = (key, id) => id && (S[key].find((x) => x.id === id) || {}).name;
 const live = (items) => items.filter((x) => !x.removed_at);
-const STATE = { open: { status: "open" }, tested: { status: "done", tested: true }, untested: { status: "done", tested: false }, done: { status: "done" }, deferred: { status: "deferred" }, missed: { status: "missed" } };
+const STATE = { open: { status: "open" }, doing: { status: "in_progress" }, tested: { status: "done", tested: true }, untested: { status: "done", tested: false }, done: { status: "done" }, deferred: { status: "deferred" }, missed: { status: "missed" } };
 const states = (t) => { const { done, ...rest } = S.labels.state; return options({ ...(rest[t.state] ? {} : { [t.state]: S.labels.state[t.state] || t.status || "؟" }), ...rest }, t.state); };
+const begin = (id) => setTask(id, STATE.doing, "بدأت، والساعة اتسجلت");
 const setTask = (id, patch, msg) => act("task/update", { id, rev: taskOf(id).rev, ...patch }, msg);
 const markTested = (id) => setTask(id, STATE.tested, "اتسجلت: خالص ومتجرّب");
 async function finish(id) { if (await setTask(id, { status: "done" })) toast("خلصت. جرّبتها واشتغلت؟", "أيوه، اتجرّبت", () => markTested(id)); }
 const bar = (p) => p && h("div", { class: "prog" }, h("progress", { max: 100, value: p.percent, "aria-label": `${p.percent}%` }), `${p.done} من ${p.target} · ${p.percent}%`);
-async function setStep(id, x) {
-  const t = taskOf(id), last = !x.done_at && t.status === "open" && live(t.steps).every((s) => s.id === x.id || s.done_at);
+async function setStep(id, x, start) {
+  const t = taskOf(id), last = !start && !x.done_at && t.status === "open" && live(t.steps).every((s) => s.id === x.id || s.done_at);
   $("toast").hidden = true;                   // سؤال «نقفل المهمة؟» مايفضلش ظاهر بعد ما فرع يرجع مفتوح
-  const ok = await act("task/update", { id, [x.done_at ? "reopen_steps" : "done_steps"]: [x.id] });
+  const ok = await act("task/update", { id, [start ? "start_steps" : x.done_at ? "reopen_steps" : "done_steps"]: [x.id] });
   if (ok && last && !$("dlg").open) toast("كل الفروع خلصت. نقفل المهمة؟", "اقفلها", () => finish(id));
   return ok;
 }
-const stepLine = (id, x, go) => [h("button", { type: "button", class: "tick " + (x.done_at ? "tested" : ""), "aria-pressed": String(!!x.done_at), "aria-label": x.done_at ? "رجّع الفرع مفتوح" : "الفرع ده خلص", onclick: go || (() => setStep(id, x)) }, icon("check")),
-  h("div", { dir: "auto" }, x.text)];
-const openable = (key, name, ...kids) => h("details", { class: "ev", open: OPEN.has(key), ontoggle: (e) => { OPEN[e.target.open ? "add" : "delete"](key); } }, h("summary", null, name), ...kids);
+/* فرع واحد: الدايرة بتقفله، و«ابدأ» بتعلّم إنه شغال دلوقتي، والوقت على الطرف */
+const stepState = (t, x) => x.done_at ? "tested" : x.started_at && t.state === "doing" ? "doing" : "open";
+function stepLine(t, x, go = (start) => setStep(t.id, x, start)) {
+  const state = stepState(t, x), took = lasted(x.started_at, x.done_at);
+  return h("li", { class: { tested: "ok", doing: "now" }[state] || "" },
+    ring(state, { type: "button", "aria-pressed": String(!!x.done_at), title: x.done_at ? "رجّع الفرع مفتوح" : "الفرع ده خلص", "aria-label": (x.done_at ? "رجّع الفرع مفتوح: " : "الفرع ده خلص: ") + x.text, onclick: () => go() }, "button"),
+    h("div", { dir: "auto" }, prose(x.text)),
+    state === "tested" ? h("small", { title: x.started_at ? "بدأ " + day(x.started_at) : null }, day(x.done_at), took && ` · ${took}`) : state === "doing" ? h("small", null, "شغال من " + day(x.started_at))
+      : t.status !== "done" && h("button", { type: "button", class: "linkish go", "aria-label": "ابدأ الفرع: " + x.text, onclick: () => go(true) }, "ابدأ"));
+}
+const openable = (key, name, ...kids) => fold(key, false, "ev", name, ...kids);
+function fold(key, open, cls, name, ...kids) {
+  return h("details", { class: cls, open: OPEN.get(key) ?? open, ontoggle: (e) => { if (e.target.open === open) OPEN.delete(key); else OPEN.set(key, e.target.open); } }, h("summary", null, name), ...kids);
+}
 const linkTo = (l) => /^https?:/i.test(l.url) ? h("a", { href: l.url, target: "_blank", rel: "noopener noreferrer", title: l.url }, l.label || l.url.replace(/^https?:\/\//i, ""))
   : h("button", { type: "button", class: "linkish", title: "انسخ: " + l.url, onclick: () => copy(l.url, "المسار اتنسخ") }, l.label || l.url);
 const stampOf = (x) => h("div", { class: "meta" }, h("span", null, day(x.at)), x.by && h("span", null, "من ", h("bdi", null, x.by)));
+/* البداية والنهاية والمدة. اللي مابدأتش بزرار «ابدأ» بدايتها هي وقت تسجيلها */
+function times(t) {
+  const out = [], time = (cls, ...kids) => out.push(h("span", { class: "time " + cls }, !out.length && icon("clock"), ...kids));
+  if (t.status === "done") {
+    if (t.started_at) time("", "البداية ", day(t.started_at)); else if (t.created) time("", "اتسجلت ", day(t.created));
+    if (t.done_at) time("", "النهاية ", day(t.done_at));
+    const took = lasted(t.started_at, t.done_at);
+    if (took) time("", "المدة ", took);
+  } else if (t.state === "doing") {
+    const took = lasted(t.started_at, nowText());
+    time("now", "البداية ", day(t.started_at));
+    if (took) time("now", "بقالها ", took);
+  } else if (t.created) time(t.status === "open" && t.age > S.stale_days ? "warn" : "", t.status === "open" ? "مفتوحة " + daysAgo(t.age) + " · " : "اتسجلت ", day(t.created));
+  return out;
+}
+/* دايرة المهمة هي مكان الحالة الوحيد: بتوريها، ولما تتداس بتغيّرها. الزرار اللي جنبها هو الخطوة الجاية بس */
+function pickState(from, t) {
+  const L = S.labels.state;
+  openMenu(from, "حالة " + t.id, Object.keys(L).filter((k) => k !== "done" || t.state === "done").map((k) => [L[k], () => k === t.state || (k === "doing" ? begin(t.id) : k === "untested" ? finish(t.id) : setTask(t.id, STATE[k], "اتنقلت إلى: " + L[k])), ring(k), k === t.state]));
+}
+const NEXT = { open: ["ابدأ", "play", begin], deferred: ["كمّلها", "play", begin], missed: ["كمّلها", "play", begin], doing: ["خلصت", "check", finish], untested: ["اتجرّبت", "check", markTested], done: ["اتجرّبت", "check", markTested] };
 function taskRow(t) {
-  const done = t.status === "done", L = S.labels, notes = live(t.notes), links = live(t.links), steps = live(t.steps), more = [t.evidence && "الدليل", notes.length && `ملاحظات (${notes.length})`].filter(Boolean).join(" و");
-  return h("div", { class: "row" + (done ? " is-done" : ""), "data-id": t.id },
-    h("button", { type: "button", class: "tick " + t.state, "aria-label": done ? "رجّعها مفتوحة" : "علّم إنها خلصت", title: done ? "رجّعها مفتوحة" : "خلصت",
-      onclick: () => done ? setTask(t.id, { status: "open" }, "رجعت مفتوحة") : finish(t.id) }, icon("check")),
-    h("div", null, h("div", { class: "t", dir: "auto" }, t.title),
-      h("div", { class: "meta" }, h("span", null, t.id),
-        (t.state === "tested" || t.state === "untested") && h("span", { class: "tag " + t.state }, L.state[t.state]),
+  const done = t.status === "done", L = S.labels, notes = live(t.notes), links = live(t.links), steps = live(t.steps), more = [t.evidence && "الدليل", notes.length && `ملاحظات (${notes.length})`].filter(Boolean).join(" و"), next = NEXT[t.state];
+  return h("div", { class: "row" + (done ? " is-done" : t.state === "doing" ? " is-doing" : ""), "data-id": t.id },
+    ring(t.state, { type: "button", "aria-haspopup": "menu", title: `${L.state[t.state] || t.status}. دوس عشان تغيّر الحالة`, "aria-label": `حالة ${t.id}: ${L.state[t.state] || t.status}`, onclick: (e) => pickState(e.currentTarget, t) }, "button"),
+    h("div", null, h("div", { class: "t", dir: "auto" }, prose(t.title)),
+      h("div", { class: "meta" }, h("bdi", null, t.id),
+        t.state !== "open" && h("span", { class: "tag " + t.state }, L.state[t.state]),
         [["sections", t.section], ["types", t.type]].map(([k, id]) => listName(k, id) && h("span", { class: "tag", dir: "auto" }, listName(k, id))),
-        t.priority && t.priority !== "medium" && h("span", { class: t.priority === "high" ? "hi" : "" }, "أولوية " + (L.priority[t.priority] || t.priority)),
-        t.status === "open" && t.age != null && h("span", { class: t.age > S.stale_days ? "warn" : "" }, `مفتوحة ${daysAgo(t.age)} (${day(t.created)})`),
-        done && t.done_at && h("span", null, "خلصت " + day(t.done_at)),
-        !done && t.status !== "open" && t.created && h("span", null, "اتسجلت " + day(t.created)),
+        t.priority && t.priority !== "medium" && h("span", { class: t.priority === "high" && !done ? "hi" : "" }, "أولوية " + (L.priority[t.priority] || t.priority)),
         t.created_by && h("span", null, "سجّلها ", h("bdi", null, t.created_by)),
         t.inbox_id && h("span", null, "من الوارد")),
-      bar(t.progress),
-      steps.length > 0 && openable(t.id + "/steps", `الفروع (${steps.length})`, h("ul", { class: "steps" }, steps.map((x) => h("li", { class: x.done_at ? "ok" : "" }, stepLine(t.id, x))))),
+      h("div", { class: "meta" }, times(t)),
+      steps.length > 0 ? fold(t.id + "/steps", t.state === "doing", "plan", [h("span", null, "الفروع"), bar(t.progress), h("span", { class: "chev" }, icon("chev"))], h("ul", { class: "steps" }, steps.map((x) => stepLine(t, x)))) : bar(t.progress),
       links.length > 0 && h("div", { class: "links" }, links.map(linkTo)),
       more && openable(t.id, more,
-        t.evidence && h("div", { dir: /[\u0600-\u06ff]/.test(t.evidence) ? "rtl" : "ltr" }, stamps(t.evidence)), notes.map((n) => h("div", { dir: "auto" }, n.text, stampOf(n))))),
+        t.evidence && h("div", { dir: "auto" }, prose(stamps(t.evidence))), notes.map((n) => h("div", { dir: "auto" }, prose(n.text), stampOf(n))))),
     h("div", { class: "acts" },
-      (done && t.state !== "tested") && btn("اتجرّبت", () => markTested(t.id), "small", "check"),
-      (() => { const s = states(t); s.setAttribute("aria-label", "حالة " + t.id);
-        s.addEventListener("change", () => setTask(t.id, STATE[s.value], "اتنقلت إلى: " + L.state[s.value])); return s; })(),
+      next && btn(next[0], () => next[2](t.id), "small", next[1]),
       btn("التفاصيل", () => editTask(t.id), "small ghost")));
 }
 /* نافذة المهمة: الحقول تتحفظ بزر «احفظ»، والبنود والروابط والملاحظات تتحفظ فوراً. اللي بيتكتب مايضيعش لو وكيل عدّل المهمة في نفس الوقت */
@@ -479,8 +642,9 @@ function editTask(id) {
     const t = taskOf(id);
     if (!t) return;
     if (JSON.stringify(read(t)) === JSON.stringify(read(base))) base = t; else note.hidden = false;
+    const put = (li, tool) => { li.append(tool); return li; };
     for (const key of Object.keys(PARTS)) {
-      const line = (x) => h("li", { class: x.removed_at ? "gone" : "" }, key === "steps" ? stepLine(id, x, () => run(() => setStep(id, x), null, true)) : h("div", { dir: "auto" }, key === "links" ? linkTo(x) : x.text || "(واحد)", stampOf(x)),
+      const line = (x) => put(key === "steps" && !x.removed_at ? stepLine(t, x, (start) => run(() => setStep(id, x, start), null, true)) : h("li", { class: x.removed_at ? "gone" : "" }, h("div", { dir: "auto" }, key === "links" ? linkTo(x) : prose(x.text || "(واحد)"), stampOf(x))),
         x.removed_at ? mini("رجّعه", "back", () => run(() => send({ restore_item: { list: key, id: x.id } }, true), null, true)) : mini("شيله من القايمة", "x", () => run(() => send({ remove_item: { list: key, id: x.id } }, true), null, true)));
       const here = live(t[key]), gone = t[key].filter((x) => x.removed_at), k = `${id}/${key}`;
       lists[key].replaceChildren(h("h3", null, PARTS[key][0] + (here.length ? ` (${here.length})` : ""), key === "entries" && ((t.target_count && bar(t.progress)) || h("span", { class: "meta" }, "حدّد «الهدف» عشان تظهر النسبة"))),
@@ -493,7 +657,7 @@ function editTask(id) {
     for (const k in now) if (now[k] !== was[k]) Object.assign(body, k === "state" ? STATE[now[k]] : { [k]: k === "target_count" ? (now[k] === "" ? null : Number(now[k])) : now[k] });
     return Object.keys(body).length ? send(body) : true;
   };
-  const run = form("مهمة " + id, [note, field("المهمة", box.title), h("div", { class: "two wide" }, field("الحالة", box.state), field("الأولوية", box.priority), field("القسم", box.section), field("النوع", box.type), field("الهدف (لمهام التجميع)", box.target_count)),
+  const run = form("مهمة " + id, [note, field("المهمة", box.title), h("div", { class: "two wide" }, field("الحالة", box.state), field("الأولوية", box.priority), field("القسم", box.section), field("النوع", box.type), field("الهدف (لمهام التجميع)", box.target_count)), h("div", { class: "meta hint" }, times(base)),
     field("الدليل: اتعملت إزاي، واتجرّبت إزاي", box.evidence), ...parts], [["احفظ", save, "main"]]);
   onData = fill; fill();
 }
@@ -529,12 +693,12 @@ function quick() {
   const close = async (t, state) => { await go(() => setTask(t.id, STATE[state]), () => `${t.id}: ${S.labels.state[state]}`); text.focus(); };
   function fill() {
     const all = S.tasks.filter((t) => t.status === "open" && hit(text.value, t.id, t.title, listName("sections", t.section) || "")).sort((a, b) => rank.indexOf(a.priority) - rank.indexOf(b.priority) || (b.age || 0) - (a.age || 0));
-    list.replaceChildren(h("h2", null, `المفتوح (${all.length})`), ...all.slice(0, 6).map((t) => h("div", { class: "hit", "data-id": t.id }, h("div", null, h("div", { class: "clamp", dir: "auto" }, t.title), bar(t.progress)), btn("خلصت", () => close(t, "untested")), btn("خلصت واتجرّبت", () => close(t, "tested"), "small", "check"))),
+    list.replaceChildren(h("h2", null, `المفتوح (${all.length})`), ...all.slice(0, 6).map((t) => h("div", { class: "hit", "data-id": t.id }, h("div", null, h("div", { class: "clamp", dir: "auto" }, prose(t.title)), bar(t.progress)), btn("خلصت", () => close(t, "untested")), btn("خلصت واتجرّبت", () => close(t, "tested"), "small", "check"))),
       ...(all.length > 6 ? [h("div", { class: "meta" }, `و${all.length - 6} كمان. اكتب كلمة عشان توصل لها`)] : []));
   }
   text.addEventListener("input", fill); onEnter(text, add);
   d.className = "top";
-  d.replaceChildren(h("h2", null, "إضافة سريعة"), h("div", { class: "adder" }, text, high, btn("أضف", add, "main", "plus")), said, list, h("div", { class: "dlg-acts" }, h("button", { type: "button", class: "btn ghost", onclick: () => d.close() }, "اقفل")));
+  d.replaceChildren(dlgHead("إضافة سريعة"), h("div", { class: "adder" }, text, high, btn("أضف", add, "main", "plus")), said, list, h("div", { class: "dlg-acts" }, h("button", { type: "button", class: "btn ghost", onclick: () => d.close() }, "اقفل")));
   onData = fill; fill(); d.showModal(); text.focus();
 }
 const PAGES = {};
@@ -545,11 +709,11 @@ PAGES.tasks = {
     // مهمة جديدة وإنت مفلتر على قسم: تتضاف فيه، وإلا اختفت من قدامك
     const add = async () => { if (!name.value.trim()) return name.focus(); if (await act("task/add", { title: name.value, priority: pr.value, ...Object.fromEntries(["section", "type"].filter((k) => !["all", "none"].includes(F.tasks[k])).map((k) => [k, F.tasks[k]])) }, "اتضافت")) { name.value = ""; name.focus(); } };
     onEnter(name, add);
-    return [title("المهام", btn("الأقسام والأنواع", manageLists, "ghost")), h("div", { class: "quick" }, name, pr, btn("أضف", add, "main", "plus")), h("div", { class: "bar" }, search("tasks", "دوّر في المهام"))];
+    return [title("المهام", search("tasks", "دوّر في المهام"), h("div", { class: "filters", id: "filters" }), btn("الأقسام والأنواع", manageLists, "ghost manage")), h("div", { class: "quick" }, name, pr, btn("أضف", add, "main", "plus"))];
   },
   body() {
     const f = F.tasks, L = S.labels.state;
-    const order = ["open", "missed", "deferred", "done"], prio = ["high", "medium", "low"];
+    const order = ["doing", "open", "missed", "deferred", "tested", "untested", "done"], prio = ["high", "medium", "low"];
     const filters = [["section", "sections", "كل الأقسام", "من غير قسم"], ["type", "types", "كل الأنواع", "من غير نوع"]].map(([k, key, all, none]) => {
       const opts = S[key].filter((x) => !x.archived_at || S.tasks.some((t) => t[k] === x.id));
       if (f[k] !== "all" && f[k] !== "none" && !opts.some((x) => x.id === f[k])) f[k] = "all";
@@ -558,20 +722,21 @@ PAGES.tasks = {
       s.setAttribute("aria-label", all); s.addEventListener("change", () => { f[k] = s.value; render(); });
       return s;
     }).filter(Boolean);
+    if (!$("filters").contains(document.activeElement)) $("filters").replaceChildren(...filters);
     const inList = S.tasks.filter((t) => ["section", "type"].every((k) => f[k] === "all" || (f[k] === "none" ? !t[k] : t[k] === f[k])));
-    const n = (k) => inList.filter((t) => t.state === k).length;
-    if (f.s === "done" && !n("done")) f.s = "tested";
-    const rows = inList.filter((t) => (f.s === "all" || t.state === f.s) && hit(f.q, t.id, t.title, t.evidence, t.inbox_id, listName("sections", t.section) || "", listName("types", t.type) || "", live(t.notes).map((x) => x.text), live(t.links).map((x) => x.label + " " + x.url)))
-      .sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || prio.indexOf(a.priority) - prio.indexOf(b.priority));
-    return [inboxBox(), h("div", { class: "bar" }, chips("tasks", "s", [["all", "الكل", inList.length], ...["open", "tested", "untested", ...(n("done") ? ["done"] : []), "deferred", "missed"].map((k) => [k, L[k], n(k)])])), filters.length > 0 && h("div", { class: "bar filters" }, filters),
-      listOf(rows.map(taskRow), f.q ? empty("مفيش نتيجة", "جرّب كلمة تانية أو اختار «الكل».") : f.s === "missed" ? empty("مفيش حاجة منسية", "لو مهمة وقعت منك، غيّر حالتها إلى «منسي» وهتظهر هنا.") : f.s === "untested" ? empty("كل اللي خلص اتجرّب", "المهمة اللي تتقفل من غير تجربة هتستناك هنا.") : empty("القايمة فاضية", "اكتب مهمة فوق، أو اطلب من الوكيل المربوط يضيفها."))];
+    const is = (t, k) => k === "all" || t.state === k || (k === "open" && t.state === "doing"), n = (k) => inList.filter((t) => is(t, k)).length;      // «مفتوح» فيها الشغال كمان
+    const kinds = ["open", "doing", "tested", "untested", "done", "deferred", "missed"].filter((k) => n(k) || k === f.s || k === "open");
+    const rows = inList.filter((t) => is(t, f.s) && hit(f.q, t.id, t.title, t.evidence, t.inbox_id, listName("sections", t.section) || "", listName("types", t.type) || "", live(t.notes).map((x) => x.text), live(t.links).map((x) => x.label + " " + x.url)))
+      .sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state) || prio.indexOf(a.priority) - prio.indexOf(b.priority));
+    return [inboxBox(), h("div", { class: "bar" }, chips("tasks", "s", [["all", "الكل", inList.length], ...kinds.map((k) => [k, L[k], n(k)])])),
+      listOf(rows.map(taskRow), f.q ? empty("مفيش نتيجة", "جرّب كلمة تانية أو اختار «الكل».") : f.s === "missed" ? empty("مفيش حاجة منسية", "لو مهمة وقعت منك، غيّر حالتها إلى «منسي» وهتظهر هنا.") : f.s === "doing" ? empty("مفيش حاجة شغالة دلوقتي", "دوس «ابدأ» على أي مهمة، وساعة البداية هتتسجل لوحدها.") : f.s === "untested" ? empty("كل اللي خلص اتجرّب", "المهمة اللي تتقفل من غير تجربة هتستناك هنا.") : empty("القايمة فاضية", "اكتب مهمة فوق، أو اطلب من الوكيل المربوط يضيفها."))];
   },
 };
 function inboxBox() {
   if (!S.inbox.length) return null;
   const merge = (ids) => act("inbox/merge", { ids }, ids.length > 1 ? "اتضمّوا للمهام" : "اتضمّت للمهام");
-  return h("div", { class: "notice inbox" }, icon("inbox"), h("div", null, h("b", null, "مهام جديدة وصلت"),
-    S.inbox.map((v) => h("div", { class: "inbox-item" }, h("span", { dir: "auto" }, v.text, v.checked && " (متعلّم عليها إنها خلصت)"), btn("ضم للمهام", () => merge([v.id])))),
+  return h("div", { class: "notice ask" }, icon("inbox"), h("div", null, h("b", null, "مهام جديدة وصلت"),
+    S.inbox.map((v) => h("div", { class: "inbox-item" }, h("span", { dir: "auto" }, prose(v.text), v.checked && " (متعلّم عليها إنها خلصت)"), btn("ضم للمهام", () => merge([v.id])))),
     S.inbox.length > 1 && btn("ضم الكل", () => merge(S.inbox.map((v) => v.id)), "small main")));
 }
 
@@ -580,7 +745,7 @@ const trusted = (src) => S.trusted.includes(src);
 const RISK = "النص ده مش من كلامك المباشر. لو اعتمدته، الوكلاء هيعتبروه حقيقة عنك. راجعه كلمة كلمة الأول.";
 function noteForm(name, n, submit, approveLabel) {
   const text = h("textarea", { value: n.text || "", dir: "auto" }), cat = options(S.labels.category, n.category || "decisions"), src = options(S.labels.source, n.source || "owner_direct");
-  const warn = h("div", { class: "notice bad" }, icon("warn"), h("div", null, "المصدر ده مش كلامك المباشر، فهتتحفظ معلّقة لحد ما تراجعها وتعتمدها."));
+  const warn = h("div", { class: "notice ask" }, icon("warn"), h("div", null, "المصدر ده مش كلامك المباشر، فهتتحفظ معلّقة لحد ما تراجعها وتعتمدها."));
   const sync = () => { warn.hidden = trusted(src.value); };
   src.addEventListener("change", sync); sync();
   const send = (approve) => submit({ text: text.value, category: cat.value, source: src.value, ...(approve && trusted(src.value) && { approve: true }) }, approve && trusted(src.value));
@@ -589,21 +754,21 @@ function noteForm(name, n, submit, approveLabel) {
 }
 function approve(n) {
   if (trusted(n.source)) return act("note/approve", { id: n.id, rev: n.rev }, "اتعتمدت");
-  form("اعتماد " + n.id, [h("div", { class: "notice bad" }, icon("warn"), h("div", null, RISK)), h("details", { class: "ev", open: true }, h("summary", null, "المصدر: " + (S.labels.source[n.source] || n.source || "مش معروف")), h("div", { dir: "auto" }, n.text))],
+  form("اعتماد " + n.id, [h("div", { class: "notice ask" }, icon("warn"), h("div", null, RISK)), h("details", { class: "ev", open: true }, h("summary", null, "المصدر: " + (S.labels.source[n.source] || n.source || "مش معروف")), h("div", { dir: "auto" }, prose(n.text)))],
     [["راجعتها، اعتمد", () => act("note/approve", { id: n.id, rev: n.rev, confirm_untrusted: true }, "اتعتمدت"), "main"]]);
 }
 function noteRow(n) {
   const L = S.labels, active = n.state !== "archived";
   return h("div", { class: "row plain", "data-id": n.id },
-    h("div", null, h("div", { class: "t", dir: "auto" }, n.text),
+    h("div", null, h("div", { class: "t", dir: "auto" }, prose(n.text)),
       h("div", { class: "meta" }, h("span", { class: "tag " + n.state }, { pending: "معلّقة", approved: "معتمدة", archived: "مؤرشفة" }[n.state]),
-        h("span", null, L.category[n.category] || n.category), h("span", { class: trusted(n.source) ? "" : "tag risk" }, L.source[n.source] || "مصدر مش معروف"),
+        h("span", null, L.category[n.category] || n.category), h("span", { class: trusted(n.source) ? "" : "warn" }, L.source[n.source] || "مصدر مش معروف"),
         h("span", null, `${n.id} · ${day(n.created_at)}`),
         n.proposed_by && h("span", null, "من ", h("bdi", null, n.proposed_by)),
         n.replaces && h("span", null, "بديل عن " + n.replaces),
         n.state === "archived" && h("span", null, n.replaced_by ? `اتبدلت بـ ${day(n.replaced_by)} في ${day(n.archived_at)}` : `اتأرشفت ${day(n.archived_at)}`),
-        n.tampered && h("span", { class: "warn" }, "اتعدّلت من برّه التطبيق، فمحتاجة اعتمادك تاني")),
-      n.reason && h("div", { class: "meta" }, h("span", { dir: "auto" }, "السبب: " + n.reason))),
+        n.tampered && h("span", { class: "bad" }, "اتعدّلت من برّه التطبيق، فمحتاجة اعتمادك تاني")),
+      n.reason && h("div", { class: "meta" }, h("span", { dir: "auto" }, prose("السبب: " + n.reason)))),
     h("div", { class: "acts" }, active ? [
       n.state === "pending" && btn("اعتمد", () => approve(n), "small main", "check"),
       btn("تعديل", () => noteForm("تعديل " + n.id, n, (b, ok) => act("note/update", { id: n.id, rev: n.rev, ...b }, ok ? "اتحفظت واتعتمدت" : "اتحفظت معلّقة"), "احفظ واعتمد"), "small ghost"),
@@ -640,9 +805,9 @@ PAGES.recipe = {
     const f = F.recipe, current = S.recipes.filter((r) => !r.archived_at), old = S.recipes.filter((r) => r.archived_at);
     const rows = (f.s === "live" ? current : old).filter((r) => hit(f.q, r.id, r.title, r.category, r.when_to_use, r.steps || [])).map((r) => {
       const send = (a, msg) => act("recipe/" + a, { id: r.id, rev: r.rev }, msg);
-      return h("div", { class: "row plain", "data-id": r.id }, h("div", null, h("div", { class: "t", dir: "auto" }, h("b", null, r.title)),
+      return h("div", { class: "row plain", "data-id": r.id }, h("div", null, h("div", { class: "t", dir: "auto" }, h("b", null, prose(r.title))),
         h("div", { class: "meta" }, h("span", { class: "tag" }, r.category), h("span", { class: r.last_verified ? "" : "warn" }, r.last_verified ? "آخر تأكيد " + day(r.last_verified) : "لسه ماتأكدتش إنها شغالة"), h("span", null, r.id)),
-        r.when_to_use && h("div", { dir: "auto" }, r.when_to_use), h("ol", { class: "steps" }, (r.steps || []).map((s) => h("li", null, h("span", { dir: "auto" }, s))))),
+        r.when_to_use && h("div", { class: "when", dir: "auto" }, h("b", null, "تُستخدم: "), prose(r.when_to_use)), h("ol", { class: "numbered" }, (r.steps || []).map((s) => h("li", { dir: "auto" }, prose(s))))),
         h("div", { class: "acts" }, r.archived_at ? btn("رجّعها", () => send("restore", "رجعت")) : [
           btn("انسخ للوكيل", () => copy(recipeText(r), "اتنسخت الوصفة"), "small", "copy"), btn("جرّبتها وشغالة", () => send("verify", "اتسجل تاريخ النهارده"), "small ghost"),
           btn("تعديل", () => recipeForm("تعديل " + r.id, r, (b) => act("recipe/update", { id: r.id, rev: r.rev, ...b }, "اتحفظت")), "small ghost"), btn("أرشف", () => send("archive", "راحت الأرشيف، ومحفوظة هناك"), "small ghost")]));
@@ -692,7 +857,7 @@ async function toggle(x, sub) {
 function branch(x, sub) {
   const n = twig(x, sub);
   if (!n.open) return null;
-  if (n.error) return h("div", { class: "meta" }, h("span", { class: "warn" }, n.error));
+  if (n.error) return h("div", { class: "meta" }, h("span", { class: "bad" }, n.error));
   if (!n.items) return h("div", { class: "meta" }, "بحمّل…");
   if (!n.items.length) return h("div", { class: "meta" }, "المجلد فاضي");
   return h("ul", { class: "tree" }, n.items.map((it) => {
@@ -710,8 +875,8 @@ PAGES.folder = {
     const groups = [...new Set(all.map((x) => x.type))].filter((k) => !(k in known)), names = [["projects", known.projects], ...groups.map((g) => [g, g]), ...Object.entries(known).slice(1)].filter(([k]) => all.some((x) => x.type === k));
     if (f.s !== "all" && !names.some(([k]) => k === f.s)) f.s = "all";
     const shown = all.filter((x) => (f.s === "all" ? x.type !== "archived" : x.type === f.s) && hit(f.q, x.name, x.sub, x.path || ""));
-    const row = (x) => h("div", { class: "row plain", "data-id": x.item && x.item.id }, h("div", null, h("div", { class: "t", dir: "auto" }, h("b", null, x.name)), x.sub && h("div", { class: "meta" }, h("span", { dir: "auto" }, x.sub)),
-      x.path && h("div", { class: "path" }, x.link ? h("a", { href: x.path, target: "_blank", rel: "noopener noreferrer" }, x.path) : x.path), x.exists === false && h("div", { class: "meta" }, h("span", { class: "warn" }, "المسار ده مش موجود على الجهاز"))),
+    const row = (x) => h("div", { class: "row plain", "data-id": x.item && x.item.id }, h("div", null, h("div", { class: "t", dir: "auto" }, h("b", null, prose(x.name))), x.sub && h("div", { class: "meta" }, h("span", { dir: "auto" }, prose(x.sub))),
+      x.path && h("div", { class: "path" }, x.link ? h("a", { href: x.path, target: "_blank", rel: "noopener noreferrer" }, x.path) : x.path), x.exists === false && h("div", { class: "meta" }, h("span", { class: "bad" }, "المسار ده مش موجود على الجهاز"))),
       h("div", { class: "acts" },
         x.id && x.exists && btn(x.folder ? "افتح" : "افتح مكانه", () => openPath(x, x.base), "small", "open"),
         x.folder && h("button", { type: "button", class: "btn small", "aria-expanded": String(!!twig(x, "").open), onclick: () => toggle(x, "") }, icon("folder"), "شجرة"),
@@ -731,12 +896,14 @@ PAGES.report = {
     const r = S.report, c = r.counts, L = S.labels.state, get = (ids) => ids.map((id) => S.tasks.find((t) => t.id === id)).filter(Boolean);
     const part = (name, ids) => ids.length ? [h("h2", null, `${name} (${ids.length})`), h("div", { class: "list" }, get(ids).map(taskRow))] : null;
     const pend = S.notes.filter((n) => n.state === "pending");
-    return [h("div", { class: "stats" }, [["open", c.open], ["tested", c.tested], ["untested", c.untested], ...(c.unmarked ? [["done", c.unmarked]] : []), ["deferred", c.deferred], ["missed", c.missed]].map(([k, n]) => h("div", { class: "stat " + k }, h("strong", null, String(n)), h("span", null, L[k]))),
-      h("div", { class: "stat" }, h("strong", null, String(c.stale)), h("span", null, `مفتوح من أكتر من ${S.stale_days} أيام`)), h("div", { class: "stat" }, h("strong", null, String(c.pending_notes)), h("span", null, "ذاكرة مستنية اعتمادك"))),
+    // الأربع حالات الأساسية دايماً، والباقي بس لو فيه حاجة. الأصفار الكتير بتغطي على المهم
+    const boxes = [["doing", c.doing, L.doing, 1], ["open", c.open, L.open, 1], ["tested", c.tested, L.tested, 1], ["untested", c.untested, L.untested, 1], ["done", c.unmarked, L.done], ["deferred", c.deferred, L.deferred], ["missed", c.missed, L.missed],
+      ["ask", c.stale, `مفتوح من أكتر من ${S.stale_days} أيام`, 1], ["ask", c.pending_notes, "ذاكرة مستنياك"]];
+    return [h("div", { class: "stats" }, boxes.filter(([, n, , always]) => n || always).map(([cls, n, label]) => h("div", { class: `stat ${cls}${n ? "" : " zero"}` }, h("strong", null, String(n)), h("span", null, label)))),
       S.inbox.length > 0 && h("h2", null, "مهام وصلت ولسه ماتضمتش"), inboxBox(),
-      part(`مفتوح من أكتر من ${S.stale_days} أيام`, r.tasks.stale),
+      part("شغال دلوقتي", r.tasks.doing), part(`مفتوح من أكتر من ${S.stale_days} أيام`, r.tasks.stale.filter((id) => !r.tasks.doing.includes(id))),
       pend.length ? [h("h2", null, `ذاكرة مستنية اعتمادك (${pend.length})`), h("div", { class: "list" }, pend.map(noteRow))] : null,
-      part(L.untested, r.tasks.untested), part("منسي", r.tasks.missed), part("مفتوح", r.tasks.open.filter((id) => !r.tasks.stale.includes(id))), part("مؤجل", r.tasks.deferred), part(`خلص آخر ${S.recent_days} أيام`, r.tasks.recent_done.filter((id) => !r.tasks.untested.includes(id)))];
+      part(L.untested, r.tasks.untested), part("منسي", r.tasks.missed), part("مفتوح", r.tasks.open.filter((id) => ![...r.tasks.stale, ...r.tasks.doing].includes(id))), part("مؤجل", r.tasks.deferred), part(`خلص آخر ${S.recent_days} أيام`, r.tasks.recent_done.filter((id) => !r.tasks.untested.includes(id)))];
   },
 };
 
@@ -750,6 +917,7 @@ document.addEventListener("keydown", (e) => {      // code لا key: على ال
 });
 refresh();
 setInterval(sync, SYNC_MS);
+setInterval(() => { if (!document.hidden && S?.report.counts.doing) render(); }, 60000);      // «بقالها كام» بتتحرك مع الساعة
 document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
 </script>
 </body>

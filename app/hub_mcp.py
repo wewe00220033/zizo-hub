@@ -23,7 +23,8 @@ INSTRUCTIONS = (
     "list_memory يعيد قواعد المالك المعتمدة، والتزم بها. "
     "ما تقترحه بـ propose_memory يبقى معلّقاً حتى يعتمده المالك من التطبيق، ولا توجد أداة للاعتماد. "
     "سجّل كل شغل فعلي من غير ما المالك يطلب: ابدأ بـ list_tasks، ولو المهمة مش موجودة ضيفها بـ add_task ومعاها فروعها في steps، "
-    "وعلّم كل فرع خلص بـ done_steps، وحدّث الحالة أول ما تخلص أو تتأجل. الأسئلة السريعة لا تُسجَّل. "
+    "وأول ما تبدأ خلّي status=in_progress (بيسجّل ساعة البداية). مع كل فرع: start_steps للي هتبدأه وdone_steps للي خلص، وينفع الاتنين في نداء واحد. "
+    "وحدّث الحالة أول ما تخلص أو تتأجل. الأسئلة السريعة لا تُسجَّل. "
     "لو المالك طلب تسجيل مهمة وكلامه عام، لخّص فهمك وفروعها واستنى موافقته قبل التسجيل. "
     "المهمة الخالصة نوعان: «متجرّبة» و«ما اتجرّبتش». عند القفل اكتب ما تم في evidence، ولا ترسل tested=true إلا لو جرّبتها فعلاً.")
 
@@ -58,11 +59,11 @@ def _names(doc, key):
 def _task(t, doc, full=True):
     state, progress = hub.task_state(t), hub.task_progress(t)
     items = {k: hub.task_items(t, k) for k in hub.TASK_ITEMS}
-    out = {"id": t.get("id"), "title": t.get("title"), "status": t.get("status"),
+    out = {"id": t.get("id"), "title": t.get("title"), "status": hub.DOING if state == "doing" else t.get("status"),
            "tested": {"tested": True, "untested": False, "done": "unknown"}.get(state), "priority": t.get("priority"),
            **{field: next((x.get("name") for x in hub.user_list(doc, key) if x.get("id") == t.get(field)), None) for field, key in hub.TASK_LISTS.items()},
-           "steps": [{"id": x.get("id"), "text": x.get("text"), "done": bool(x.get("done_at"))} for x in items["steps"]] if full or t.get("status") != "done" else None,
-           "created": hub._created(t), "created_by": t.get("created_by"), "done_at": t.get("done_at"), "progress": progress,
+           "steps": [{"id": x.get("id"), "text": x.get("text"), "done": bool(x.get("done_at")), **({"in_progress": True} if x.get("started_at") and not x.get("done_at") else {})} for x in items["steps"]] if full or t.get("status") != "done" else None,
+           "created": hub._created(t), "created_by": t.get("created_by"), "started_at": t.get("started_at"), "done_at": t.get("done_at"), "progress": progress,
            "links": [{k: x[k] for k in ("url", "label") if x.get(k)} for x in items["links"]],
            "notes": [{k: x[k] for k in ("text", "at", "by") if x.get(k)} for x in items["notes"]] if full else len(items["notes"])}
     if full:
@@ -75,7 +76,7 @@ def list_tasks(store, by, status=None, query=None, section=None, id=None):
     want = {"section": section} if section else {}
     _lists_by_name(doc, want)
     tasks = [t for t in hub._items(doc, "tasks", "tasks.json")
-             if status in (None, "all", t.get("status"), hub.task_state(t)) and id in (None, t.get("id")) and all(t.get(k) == v for k, v in want.items())
+             if ("doing" if status == hub.DOING else status) in (None, "all", t.get("status"), hub.task_state(t)) and id in (None, t.get("id")) and all(t.get(k) == v for k, v in want.items())
              and _hit(query, t.get("id"), t.get("title"), t.get("evidence"), *(x.get("text") for k in ("steps", "notes") for x in hub.task_items(t, k)))]
     if id and not tasks:
         raise hub.HubError(f"مفيش مهمة رقمها {id}", 404)
@@ -192,13 +193,15 @@ _CATS = "الفئة: " + "، ".join(f"{k}={v}" for k, v in hub.CATEGORIES.items(
 # الاسم: (الدالة، الوصف، المعاملات، المطلوب منها، قراءة فقط؟)
 TOOLS = {
     "list_tasks": (list_tasks, "يعرض مهام المالك وأسماء أقسامه وأنواعه. بدون status يعرض الكل.",
-                   {"status": _s("الحالة. tested وuntested جزء من done", (*hub.TASK_STATUS, "tested", "untested", "all")), "query": _s("كلمات بحث"),
+                   {"status": _s("الحالة. in_progress جزء من open، وtested وuntested جزء من done", (*hub.TASK_STATUS, hub.DOING, "tested", "untested", "all")), "query": _s("كلمات بحث"),
                     "section": _SECTION, "id": _s("رقم مهمة واحدة، فترجع بكل ملاحظاتها وبنودها")}, (), True),
     "add_task": (add_task, "يضيف مهمة جديدة مفتوحة.",
-                 {"title": _s("نص المهمة كما قاله المالك"), "priority": _s("الأولوية، والافتراضي medium", hub.PRIORITY), **_EXTRA}, ("title",), False),
+                 {"title": _s("نص المهمة كما قاله المالك"), "priority": _s("الأولوية، والافتراضي medium", hub.PRIORITY),
+                  "status": _s("in_progress لو هتبدأ فيها دلوقتي، فتتسجل ساعة البداية. الافتراضي open", ("open", hub.DOING)), **_EXTRA}, ("title",), False),
     "update_task": (update_task, "يعدّل مهمة: قفلها (status=done) أو تأجيلها أو نصها أو بنودها. لا تقفل مهمة إلا بعد تنفيذ حقيقي. لو جرّبتها فعلاً أضف tested=true ومعاها evidence، وغير ذلك تُسجَّل «ما اتجرّبتش».",
-                    {"id": _s("رقم المهمة، مثل T-17"), "status": _s("الحالة الجديدة", hub.TASK_STATUS), "priority": _s("الأولوية الجديدة", hub.PRIORITY),
+                    {"id": _s("رقم المهمة، مثل T-17"), "status": _s("الحالة الجديدة. in_progress = بدأت شغل فيها دلوقتي", (*hub.TASK_STATUS, hub.DOING)), "priority": _s("الأولوية الجديدة", hub.PRIORITY),
                      "tested": {"type": "boolean", "description": "اتجرّبت فعلاً واشتغلت؟ للمهام الخالصة فقط"},
+                     "start_steps": _many("أرقام الفروع اللي بدأت شغل فيها دلوقتي، مثل B-2. المهمة نفسها بتبقى in_progress", {"type": "string"}, 60),
                      "done_steps": _many("أرقام الفروع اللي خلصت، مثل B-1", {"type": "string"}, 60), "reopen_steps": _many("أرقام فروع ترجع مفتوحة", {"type": "string"}, 60),
                      "title": _s("النص الجديد"), "evidence": _s("الدليل: عملت إيه وجرّبته إزاي. يُضاف تحت الدليل القديم"), **_EXTRA}, ("id",), False),
     "list_memory": (list_memory, "يعيد قواعد المالك وقراراته المعتمدة. المعلّق والمؤرشف يظهران فقط لو طلبتهما في status، وهما غير معتمدين.",

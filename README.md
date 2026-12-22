@@ -12,12 +12,12 @@ The interface is in Arabic (Egyptian). An English interface is wanted: see [CONT
 
 ## What it does
 
-- **Tasks:** open, deferred, missed, or done. "Done" comes in two kinds: **done and tested**, and **done but not tested**. An agent cannot mark a task as tested without writing what it tried.
-- **Branches:** split a task into steps. Tick them in the list, and the progress bar follows.
+- **Tasks:** open, in progress, deferred, missed, or done. Press the circle beside a task to change its state. "Done" comes in two kinds: **done and tested**, and **done but not tested**. An agent cannot mark a task as tested without writing what it tried.
+- **Branches:** split a task into steps, each with its own circle: not started, in progress, done. The count and the progress bar follow.
 - **Collection tasks:** set a target such as "20 sites", add items one by one, and the progress bar fills itself.
 - **Sections and types:** make your own lists and filter by them. Each task can also hold several links and dated notes.
 - **Quick add:** `Ctrl+K` adds a task or closes one from anywhere in the app.
-- **Date and time:** every change keeps the hour, and shows which agent added the task.
+- **Date and time:** when a task and each branch started and ended, how long it took, and which agent added it.
 - **Live updates:** when an agent adds or changes something, it appears within seconds and lights up briefly.
 - **Memory and decisions:** facts and rules you want agents to follow. Everything an agent proposes waits for your approval, and only approved notes are given to agents by default.
 - **Recipes:** steps that worked once, ready to copy to an agent next time.

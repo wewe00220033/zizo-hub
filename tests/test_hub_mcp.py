@@ -188,6 +188,18 @@ class TaskTools(McpBase):
         self.assertEqual((got["status"], got["progress"]["percent"]), ("done", 100))
         self.assertEqual(["steps" in t for t in self.good(c, "list_tasks", query="النشر")["tasks"]], [False])
 
+    def test_an_agent_shows_what_it_is_working_on(self):
+        c = self.client(name="AlphaCode")
+        new = self.good(c, "add_task", title="ابني الموقع", steps=["التصميم", "البرمجة"], status="in_progress")["added"]
+        self.assertEqual(new["status"], "in_progress")
+        self.fresh(new["started_at"])
+        got = self.good(c, "update_task", id=new["id"], done_steps=["B-1"], start_steps=["B-2"])["updated"]
+        self.assertEqual(got["steps"], [{"id": "B-1", "text": "التصميم", "done": True}, {"id": "B-2", "text": "البرمجة", "done": False, "in_progress": True}])
+        ids = lambda status: [t["id"] for t in self.good(c, "list_tasks", status=status)["tasks"]]
+        self.assertEqual((ids("in_progress"), new["id"] in ids("open"), new["id"] in ids("done")), ([new["id"]], True, False))
+        self.assertIn("شغال دلوقتي 1", self.good(c, "get_review_report"))
+        self.assertTrue(c.tool("add_task", title="x", status="done")[0])
+
     def test_the_same_task_from_two_editors_is_recorded_once(self):
         first = self.good(self.client(name="A"), "add_task", title="أصلّح زرار الحفظ")["added"]
         other = self.client(name="B")

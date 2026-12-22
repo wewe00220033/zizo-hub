@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0 - 2026-12-22
+
+- "Working on it now": a new state for tasks and branches. Every task and branch has a circle: dashed for not started, half filled and turning for in progress, a check mark for done.
+- Start and end hours, and how long it took, for tasks and for each branch. Older items without a saved hour stay without one, unless the change log has the real time.
+- Branches are a strip that opens and closes, with the count, the percentage and a progress bar.
+- One place to change a task's state: press its circle. The button beside it is only the next step (start, done, tested).
+- Mixed Arabic and English text reads correctly from right to left, including file names, ports such as `:8080` and text you are still typing.
+- Larger text, one meaning for each colour in both themes, and a cleaner narrow window with a "More" menu.
+- Agents can mark a task `in_progress` and send `start_steps`. In the data file such a task is still `open` with a `started_at`, so 1.4 can read it.
+
 ## 1.4.0 - 2026-12-22
 
 - Branches: split a task into steps and tick them one by one. Progress is counted from them, and the app offers to close the task after the last one.

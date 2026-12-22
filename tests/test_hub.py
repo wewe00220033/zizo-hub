@@ -320,6 +320,59 @@ class TaskItems(Base):
         self.assertEqual(t["created_at"], _days_ago(9))
         self.fresh(t["updated_at"])
 
+    def test_a_started_task_is_still_open_for_older_programs(self):
+        t = self.add(status="in_progress")
+        self.assertEqual((t["status"], t["state"]), ("open", "doing"))
+        self.fresh(t["started_at"])
+        s = self.state()
+        self.assertEqual((s["report"]["counts"]["doing"], s["report"]["tasks"]["doing"], t["id"] in s["report"]["tasks"]["open"]), (1, [t["id"]], True))
+        self.assertEqual(self.get_json("resume_state.json")["counts"]["open"], 2)
+
+        def move(**body):
+            now = next(x for x in self.state()["tasks"] if x["id"] == t["id"])
+            return self.ok("task/update", {"id": t["id"], "rev": now["rev"], **body})["tasks"][-1]
+        doc = self.get_json("tasks.json")
+        doc["tasks"][-1]["started_at"] = "2026-01-05 09:30"
+        self.put("tasks.json", doc)
+        self.assertEqual(move(status="deferred")["state"], "deferred")
+        self.assertEqual((move(status="in_progress")["started_at"], self.state()["tasks"][-1]["state"]), ("2026-01-05 09:30", "doing"))      # رجعت بعد تأجيل: نفس البداية
+        done = move(status="done")
+        self.assertEqual((done["state"], done["started_at"]), ("untested", "2026-01-05 09:30"))
+        self.fresh(move(status="in_progress")["started_at"])        # اتقفلت ورجعت: بداية جديدة
+        back = move(status="open")
+        self.assertEqual((back["state"], "started_at" in back), ("open", False))
+        self.fail("task/add", {"title": "x", "status": "done"}, 400)
+
+    def test_starting_a_step_starts_the_task(self):
+        t = self.add(add_steps=["أول", "تاني"])
+        t = self.ok("task/update", {"id": t["id"], "start_steps": ["B-1"]})["tasks"][-1]
+        self.assertEqual((t["state"], t["steps"][0]["started_at"], "started_at" in t["steps"][1]), ("doing", t["started_at"], False))
+        t = self.ok("task/update", {"id": t["id"], "done_steps": ["B-1"], "start_steps": ["B-2"]})["tasks"][-1]
+        self.fresh(t["steps"][0]["done_at"])
+        self.assertEqual([(bool(x.get("started_at")), bool(x.get("done_at"))) for x in t["steps"]], [(True, True), (True, False)])
+        t = self.ok("task/update", {"id": t["id"], "reopen_steps": ["B-1", "B-2"]})["tasks"][-1]
+        self.assertEqual([set(x) & {"started_at", "done_at"} for x in t["steps"]], [set(), set()])
+        t = self.ok("task/update", {"id": t["id"], "rev": t["rev"], "status": "done"})["tasks"][-1]
+        self.assertIn(t["id"], self.fail("task/update", {"id": t["id"], "start_steps": ["B-1"]}, 409))
+
+    def test_missing_hours_come_back_from_the_history_only(self):
+        t = self.add()
+        self.ok("task/update", {"id": t["id"], "rev": t["rev"], "status": "done"})
+        doc = self.get_json("tasks.json")
+        doc["tasks"][-1].update(created_at=t["created_at"][:10], done_at=t["created_at"][:10])       # زي ما كان وسيط قديم بيحفظ
+        doc["tasks"][1]["created_at"] = "2026-01-02"                                              # مالهاش سجل
+        doc["tasks"].append({**doc["tasks"][-1], "id": "T-90", "created_at": "2026-01-03", "done_at": None, "status": "open"})
+        self.put("tasks.json", doc)
+        with open(self.file("changes.ndjson"), "a", encoding="utf-8") as f:
+            f.write('سطر تالف\n[1]\n{"file": "tasks.json", "action": "task_add", "id": "T-90", "at": "2026-01-04 10:00"}\n')      # يوم مختلف: مايتاخدش بيه
+        s = self.req("GET", "/api/sync?since=")[1]["state"]["tasks"]
+        self.assertEqual((s[1]["created_at"], s[-1]["created_at"]), ("2026-01-02", "2026-01-03"))
+        self.fresh(s[-2]["created_at"])
+        self.fresh(s[-2]["done_at"])
+        before = self.raw("tasks.json"), self.raw("changes.ndjson")
+        hub.fill_hours(self.server.store)
+        self.assertEqual((self.raw("tasks.json"), self.raw("changes.ndjson")), before)
+
     def test_untouched_tasks_keep_their_exact_shape(self):
         before = self.get_json("tasks.json")["tasks"]
         self.add(target_count=3, add_entries=["x"])
