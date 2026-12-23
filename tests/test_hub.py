@@ -484,6 +484,63 @@ class Projects(Base):
             shown.assert_not_called()
         self.assertFalse(os.path.exists(self.file("exports")))
 
+    def history(self, id="T-17"):
+        status, out, _ = self.req("POST", "/api/history", {"id": id})
+        self.assertEqual(status, 200)
+        return out
+
+    def test_history_says_what_changed_when_and_who(self):
+        agent = hub.Store(self.root)
+        agent.by = "claude-code"
+        t = hub.task_add(agent, {"title": "مهمة", "status": "in_progress", "add_steps": ["أول", "تاني"]})
+        hub.task_update(agent, {"id": t["id"], "done_steps": ["B-1"], "add_notes": ["وصلنا هنا"]})
+        now = next(x for x in self.get_json("tasks.json")["tasks"] if x["id"] == t["id"])
+        hub.task_update(hub.Store(self.root), {"id": t["id"], "rev": hub._rev(now), "priority": "high", "status": "done", "evidence": "دليل"})
+        self.put_line("سطر تالف")
+        out = self.history(t["id"])
+        self.assertEqual([(x["by"], x["new"]) for x in out["items"]], [(None, False), ("claude-code", False), ("claude-code", True)])
+        last, middle, first = (x["changes"] for x in out["items"])
+        self.assertEqual(last, ["الحالة: شغال دلوقتي ← خالص وما اتجرّبش", "الأولوية: متوسطة ← عالية", "الدليل: دليل"])
+        self.assertEqual(middle, ["فرع خلص: أول", "ملاحظة جديدة: وصلنا هنا"])
+        self.assertEqual(first, ["فرع جديد: أول", "فرع جديد: تاني"])
+        self.assertEqual(out["more"], 0)
+        for x in out["items"]:
+            self.fresh(x["at"])
+
+    def put_line(self, text):
+        with open(self.file("changes.ndjson"), "a", encoding="utf-8", newline="\n") as f:
+            f.write(text + "\n")
+
+    def test_history_shows_names_and_only_new_evidence(self):
+        self.set(project="app", evidence="قديم")
+        self.set(evidence="قديم\nجديد", archived=True)
+        self.set(archived=False)
+        rows = [x["changes"] for x in self.history()["items"]]
+        self.assertEqual(rows, [["رجعت من الأرشيف"], ["راحت الأرشيف", "الدليل: جديد"], ["المشروع: My_App (Telegram)", "الدليل: قديم"]])
+
+    def test_history_is_read_only_and_only_for_known_tasks(self):
+        self.assertEqual(self.history(), {"items": [], "more": 0})              # لسه مفيش سجل
+        self.set(title="اسم")
+        before = {n: self.raw(n) for n in ("tasks.json", "changes.ndjson")}
+        self.assertEqual(self.history()["items"][0]["changes"], ["الاسم: أول مهمة (V-00000001) ← اسم"])
+        self.assertEqual(self.history("T-01")["items"], [])                      # تعديلات مهمة تانية مابتظهرش
+        self.assertEqual({n: self.raw(n) for n in before}, before)
+        self.assertEqual(self.req("POST", "/api/history", {"id": "T-99"})[0], 404)
+
+    def test_history_of_removed_and_reopened_items(self):
+        self.set(add_steps=["خطوة"], add_notes=["كلام"])
+        self.set(remove_item={"list": "notes", "id": "N-1"}, done_steps=["B-1"])
+        self.set(restore_item={"list": "notes", "id": "N-1"}, reopen_steps=["B-1"])
+        rows = [x["changes"] for x in self.history()["items"]]
+        self.assertEqual(rows[:2], [["فرع رجع مفتوح: خطوة", "ملاحظة رجعت: كلام"], ["فرع خلص: خطوة", "ملاحظة اتشالت: كلام"]])
+
+    def test_history_is_capped(self):
+        for n in range(4):
+            self.set(title=f"اسم {n}")
+        with mock.patch.object(hub, "HISTORY_LIMIT", 3):
+            out = self.history()
+        self.assertEqual((len(out["items"]), out["more"], out["items"][0]["changes"]), (3, 1, ["الاسم: اسم 2 ← اسم 3"]))
+
 
 class Sync(Base):
     def sync(self, since=""):

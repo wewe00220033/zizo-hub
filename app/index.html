@@ -272,6 +272,10 @@ dialog h2 { margin: 0; font-size: 19px; }
 .items .meta { display: inline-flex; margin: 0; margin-inline-start: 10px; font-size: 14px; }
 .items small { flex: none; color: var(--muted); font-size: 14px; line-height: 27px; }
 .items .now small { color: var(--doing); }
+.past { margin-bottom: 14px; }
+.past .items { max-height: 340px; margin: 0; }
+.past .items li + li { border-top: 1px solid var(--line); }
+.past .items .meta { display: flex; margin: 0 0 2px; }
 .items .gone > div { color: var(--muted); text-decoration: line-through; }
 .adder { display: flex; gap: 8px; }
 .adder input { flex: 1; min-width: 0; }
@@ -834,9 +838,23 @@ function editTask(id) {
     lists[key] = h("div");
     return h("div", { class: "part" }, lists[key], h("div", { class: "adder" }, onEnter(text, add), extra && onEnter(extra, add), btn("أضف", add, "", "plus")));
   });
+  /* تاريخ المهمة: بيتقري أول ما يتفتح، وبيتحدث لو المهمة اتعدّلت وهو مفتوح */
+  const log = h("div"), past = h("details", { class: "ev past", ontoggle: () => { if (past.open) history(); } }, h("summary", null, "تاريخ المهمة"), log);
+  let asked = 0;
+  async function history() {
+    const mine = ++asked; let got;
+    try { got = await api("history", { id }); } catch (e) { got = { error: e.message, items: [] }; }
+    if (mine !== asked) return;                  // رد قديم وصل بعد الأحدث
+    log.replaceChildren(got.error ? h("p", { class: "err" }, got.error) : !got.items.length ? "مفيش تعديلات متسجلة للمهمة دي." :
+      h("ul", { class: "items" }, got.items.map((x) => h("li", null, h("div", null, stampOf(x),
+        x.new && h("div", null, h("strong", null, "اتسجلت")), x.changes.map((c) => h("div", { dir: "auto" }, prose(c))))))),
+      got.more ? h("p", { class: "meta" }, `وفيه ${got.more} تعديل أقدم في changes.ndjson`) : "");
+  }
+  let seen = base.rev;
   function fill() {
     const t = taskOf(id);
     if (!t) return;
+    if (t.rev !== seen) { seen = t.rev; if (past.open) history(); }
     if (JSON.stringify(read(t)) === JSON.stringify(read(base))) base = t; else note.hidden = false;
     const put = (li, tool) => { li.append(tool); return li; };
     for (const key of Object.keys(PARTS)) {
@@ -855,7 +873,7 @@ function editTask(id) {
   };
   const run = form("مهمة " + id, [note, field("المهمة", box.title), h("div", { class: "two wide" }, field("الحالة", box.state), field("الأولوية", box.priority), field("القسم", box.section), field("النوع", box.type), field("الهدف (لمهام التجميع)", box.target_count), field("المشروع", box.project), field("التطبيق", box.app), field("اسم المحادثة", box.session_title), field("Session ID", box.session_id),
     h("datalist", { id: "dl-projects" }, S.projects.map((x) => h("option", { value: x.name }))), h("datalist", { id: "dl-apps" }, S.apps.map((x) => h("option", { value: x })))), h("div", { class: "meta hint" }, times(base)),
-    field("الدليل: اتعملت إزاي، واتجرّبت إزاي", box.evidence), ...parts], [["احفظ", save, "main"]]);
+    field("الدليل: اتعملت إزاي، واتجرّبت إزاي", box.evidence), ...parts, past], [["احفظ", save, "main"]]);
   onData = fill; fill();
 }
 /* الأقسام والأنواع: يعملها المالك، والوكلاء يختاروا منها بس */

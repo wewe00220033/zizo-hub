@@ -1105,7 +1105,80 @@ def task_export(store, body):
     return {"text": text, "file": path.replace("\\", "/")}
 
 
-QUERIES = {"open": path_open, "tree": path_tree, "export": task_export}
+HISTORY_LIMIT = 300             # أحدث التعديلات. الأقدم يفضل في changes.ndjson
+_ITEM_WORDS = {"steps": ("فرع جديد", "فرع اتشال", "فرع رجع"), "entries": ("بند جديد", "بند اتشال", "بند رجع"),
+               "links": ("رابط جديد", "رابط اتشال", "رابط رجع"), "notes": ("ملاحظة جديدة", "ملاحظة اتشالت", "ملاحظة رجعت")}
+
+
+def _short(value, limit=140):
+    text = " ".join(str(value).split())
+    return text if len(text) <= limit else text[:limit].rstrip() + "…"
+
+
+def _task_diff(before, after, names):
+    """إيه اللي اتغيّر بين نسختين من المهمة، بكلام مفهوم. الحقول الداخلية (زي updated_at) مابتظهرش."""
+    out = []
+
+    def field(label, old, new):
+        if old != new:
+            out.append(f"{label}: {_short(old)} ← {_short(new)}" if old and new else f"{label}: {_short(new)}" if new else f"{label}: اتشال ({_short(old)})")
+    if before:
+        field("الاسم", before.get("title"), after.get("title"))
+        field("الحالة", *(TASK_STATE.get(task_state(t), task_state(t)) for t in (before, after)))
+    field("الأولوية", *(PRIORITY.get(t.get("priority"), t.get("priority")) for t in (before or after, after)))
+    for key, label in {"project": "المشروع", "section": "القسم", "type": "النوع"}.items():
+        field(label, *(names.get(t.get(key), t.get(key)) for t in (before, after)))
+    for key, label in {"app": "التطبيق", "session_title": "المحادثة", "target_count": "الهدف"}.items():
+        field(label, before.get(key), after.get(key))
+    for key, on, off in (("pinned", "اتثبتت فوق", "التثبيت اتشال"), ("archived_at", "راحت الأرشيف", "رجعت من الأرشيف")):
+        if bool(before.get(key)) != bool(after.get(key)):
+            out.append(on if after.get(key) else off)
+    for key, (new, gone, back) in _ITEM_WORDS.items():
+        old = {x.get("id"): x for x in task_items(before, key, live=False)}
+        for x in task_items(after, key, live=False):
+            was, text = old.get(x.get("id")), _short(x.get("label") or x.get("text") or x.get("url") or "(واحد)")
+            if was is None:
+                out.append(f"{new}: {text}")
+                was = {}
+            for mark, on, off in (("removed_at", gone, back), ("done_at", "فرع خلص", "فرع رجع مفتوح"), ("started_at", "فرع بدأ", None)):
+                if bool(was.get(mark)) != bool(x.get(mark)) and (on if x.get(mark) else off):
+                    out.append(f"{on if x.get(mark) else off}: {text}")
+    old, new = str(before.get("evidence") or ""), str(after.get("evidence") or "")
+    if old != new:                       # الوكيل بيضيف تحت القديم، فنعرض الجديد بس
+        out.append(f"الدليل: {_short(new[len(old):] if new.startswith(old) else new, 300)}" if new else "الدليل: اتشال")
+    return out
+
+
+def task_history(store, body):
+    """تاريخ مهمة واحدة من changes.ndjson، الأحدث الأول. قراءة فقط، والسطر التالف يتساب."""
+    doc = store._read("tasks.json")[0]
+    task = _pick(_items(doc, "tasks", "tasks.json"), body, check=False)
+    names = {p["id"]: str(p.get("name") or p["id"]) for p in _projects(store._read("paths.json")[0])}
+    names |= {x.get("id"): x.get("name") for key in LISTS for x in user_list(doc, key)}
+    rows, key = [], json.dumps(task["id"], ensure_ascii=False)
+    try:
+        with open(store._path("changes.ndjson"), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if key not in line:          # أرخص من قراءة كل سطر كـ JSON
+                    continue
+                try:
+                    x = json.loads(line)
+                    before, after = x.get("before") or {}, x.get("after") or {}
+                    if x["file"] != "tasks.json" or x["id"] != task["id"] or not after:
+                        continue
+                    changes = _task_diff(before, after, names)
+                    if changes or not before:
+                        rows.append({"at": str(x.get("at") or ""), "by": x.get("by"), "new": not before, "changes": changes})
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        raise HubError(f"مش قادر أفتح changes.ndjson: {type(e).__name__}", 500) from None
+    return {"items": rows[::-1][:HISTORY_LIMIT], "more": max(0, len(rows) - HISTORY_LIMIT)}
+
+
+QUERIES = {"open": path_open, "tree": path_tree, "export": task_export, "history": task_history}
 
 
 # ======================================================================

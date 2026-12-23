@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **History of a task.** The details window can show what changed in a task, when, and who did it, newest first. It is read from `changes.ndjson` only when you open it, and it updates while it is open. Nothing new is stored.
+
 ## 1.7.0 - 2026-12-23
 
 - **Projects.** Every task can belong to a project. The new Projects screen shows projects with open tasks first, with their counts; the rest are folded below. Open a project to see its tasks, open its folder, or add a task to it. Project files stay where they are: nothing is copied or moved.
