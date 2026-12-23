@@ -4,20 +4,25 @@
 
 - كل محرر يشغّله بنفسه وقت الحاجة، فيعمل ونافذة Zizo Hub مقفولة. لا بورت ولا إنترنت ولا AI.
 - كل حفظ يمر من دوال hub.py نفسها: القفل والنسخ الاحتياطية وchanges.ndjson (مع اسم الوكيل في «by»).
-- لا توجد أداة اعتماد ولا حذف ولا أرشفة. ما يقترحه الوكيل للذاكرة يدخل معلّقاً، ولا يعتمده إلا صاحب الجهاز من التطبيق.
+- لا توجد أداة اعتماد ولا حذف. ما يقترحه الوكيل للذاكرة يدخل معلّقاً، ولا يعتمده إلا صاحب الجهاز من التطبيق.
+- التطبيق ورقم المحادثة واسمها والمشروع يعرفهم الوسيط من المحرر نفسه، فلا يكتبهم الوكيل ولا يخمّنهم.
 - يفهم إصدار MCP الحالي (بيانات في كل طلب) والإصدارات الأقدم (initialize).
 """
+import glob
 import json
 import os
 import re
+import sqlite3
 import sys
 import traceback
+from contextlib import closing
 
 import hub
 
 MODERN = ("2026-07-28",)
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 META = "io.modelcontextprotocol/"
+UNKNOWN = "وكيل غير معروف"
 INSTRUCTIONS = (
     "Zizo Hub هو سجل المالك (صاحب الجهاز) للمهام والذاكرة والوصفات والمسارات. "
     "list_memory يعيد قواعد المالك المعتمدة، والتزم بها. "
@@ -26,6 +31,7 @@ INSTRUCTIONS = (
     "وأول ما تبدأ خلّي status=in_progress (بيسجّل ساعة البداية). مع كل فرع: start_steps للي هتبدأه وdone_steps للي خلص، وينفع الاتنين في نداء واحد. "
     "وحدّث الحالة أول ما تخلص أو تتأجل. الأسئلة السريعة لا تُسجَّل. "
     "لو المالك طلب تسجيل مهمة وكلامه عام، لخّص فهمك وفروعها واستنى موافقته قبل التسجيل. "
+    "المشروع والتطبيق ورقم المحادثة بيتسجلوا لوحدهم. ابعت project بس لو المهمة لمشروع غير الفولدر المفتوح. "
     "المهمة الخالصة نوعان: «متجرّبة» و«ما اتجرّبتش». عند القفل اكتب ما تم في evidence، ولا ترسل tested=true إلا لو جرّبتها فعلاً.")
 
 
@@ -35,9 +41,7 @@ class BadRequest(Exception):
         self.code, self.data = code, data
 
 
-def _norm(text):
-    text = re.sub(r"[\u064b-\u0652\u0640]", "", str(text).lower())
-    return text.translate(str.maketrans("أإآىة", "ااايه"))
+_norm = hub.norm
 
 
 def _hit(query, *fields):
@@ -50,18 +54,74 @@ def _load(store, name, key):
 
 
 # ======================================================================
+# مين بيكلمنا: التطبيق والمحادثة والمشروع، من المحرر نفسه
+# ======================================================================
+def _open_folder(app):
+    """المجلد المفتوح في المحرر. بعض المحررات تشغّل الوسيط من مجلد تثبيتها أو من مجلد المستخدم، ودي مش مشاريع."""
+    path = os.path.abspath((os.environ.get("CLAUDE_PROJECT_DIR") if app == "Claude Code" else None) or os.getcwd())
+    here = os.path.normcase(path)
+    if os.path.dirname(here) == here or here == os.path.normcase(os.path.expanduser("~")):
+        return None
+    system = [os.environ.get(k) for k in ("LOCALAPPDATA", "APPDATA", "ProgramFiles", "ProgramFiles(x86)", "SystemRoot")]
+    return None if any(root and (here + "\\").startswith(os.path.normcase(root).rstrip("\\") + "\\") for root in system) else path
+
+
+def whoami(by, meta):
+    app = hub.app_name(by) if by != UNKNOWN else None
+    sent = next((v for k, v in meta.items() if isinstance(v, str) and 0 < len(v) <= 200 and re.sub(r"[^a-z]", "", k.lower()).endswith("sessionid")), None)
+    # متغيرات Claude Code تنتقل لأي برنامج يفتح من جواه، فلا نصدقها إلا منه هو
+    return {"app": app, "session_id": sent or (os.environ.get("CLAUDE_CODE_SESSION_ID") if app == "Claude Code" else None), "project": _open_folder(app)}
+
+
+def _chat_title(app, sid):
+    """اسم المحادثة من ملفات المحرر على الجهاز، قراءة فقط. أي مشكلة = من غير اسم."""
+    try:
+        if app == "OpenCode" and sid:
+            base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+            db = os.path.join(base, "opencode", "opencode.db").replace("\\", "/")
+            with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1)) as c:
+                return (c.execute("select title from session_v2 where id = ?", (sid,)).fetchone() or [None])[0]
+        if app == "Claude Code" and re.fullmatch(r"[\w-]+", sid or ""):
+            for name in glob.glob(os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"), "projects", "*", sid + ".jsonl")):
+                with open(name, "rb") as f:
+                    f.seek(max(0, os.path.getsize(name) - 512 * 1024))       # الاسم بيتكرر قرب آخر الملف، والملف ممكن يعدّي 100 ميجا
+                    found = re.findall(rb'"(?:customTitle|aiTitle)":("(?:[^"\\]|\\.)*")', f.read())
+                if found:
+                    return json.loads(found[-1])
+    except (OSError, ValueError, sqlite3.Error):
+        pass
+    return None
+
+
+def _chat(store, fields):
+    """المحادثة اللي بتشتغل على المهمة دلوقتي. كلام الوكيل الصريح يكسب، والتطبيق ورقم المحادثة واسمها بيتغيروا مع بعض."""
+    here, app = store.here, hub.app_name(fields.get("app")) or store.here.get("app")
+    sid = fields.get("session_id") or (here.get("session_id") if app == here.get("app") else None)
+    return {**fields, "app": app, "session_id": sid, "session_title": fields.get("session_title") or (_chat_title(app, sid) or "")[:hub.CHAT["session_title"][1]]}
+
+
+# ======================================================================
 # الأدوات
 # ======================================================================
 def _names(doc, key):
     return {x.get("id"): x.get("name") for x in hub.user_list(doc, key) if not x.get("archived_at")}
 
 
-def _task(t, doc, full=True):
+def _known(store, doc):
+    """أسماء المشاريع، والتطبيق اللي بيكتب في الوارد. بتتقرا مرة واحدة لكل المهام."""
+    tasks = [t for t in hub._items(doc, "tasks", "tasks.json") if not t.get("archived_at")]
+    return {p["id"]: p["name"] for p in hub.project_list(store._read("paths.json")[0], tasks)}, hub.inbox_app(store)
+
+
+def _task(t, doc, known, full=True):
+    projects, inbox = known
     state, progress = hub.task_state(t), hub.task_progress(t)
     items = {k: hub.task_items(t, k) for k in hub.TASK_ITEMS}
     out = {"id": t.get("id"), "title": t.get("title"), "status": hub.DOING if state == "doing" else t.get("status"),
            "tested": {"tested": True, "untested": False, "done": "unknown"}.get(state), "priority": t.get("priority"),
            **{field: next((x.get("name") for x in hub.user_list(doc, key) if x.get("id") == t.get(field)), None) for field, key in hub.TASK_LISTS.items()},
+           "project": projects.get(t.get("project"), t.get("project")), "app": hub.task_app(t, inbox), **({k: t.get(k) for k in hub.CHAT} if full else {}),
+           "pinned": t.get("pinned"), "archived_at": t.get("archived_at"),
            "steps": [{"id": x.get("id"), "text": x.get("text"), "done": bool(x.get("done_at")), **({"in_progress": True} if x.get("started_at") and not x.get("done_at") else {})} for x in items["steps"]] if full or t.get("status") != "done" else None,
            "created": hub._created(t), "created_by": t.get("created_by"), "started_at": t.get("started_at"), "done_at": t.get("done_at"), "progress": progress,
            "links": [{k: x[k] for k in ("url", "label") if x.get(k)} for x in items["links"]],
@@ -71,16 +131,22 @@ def _task(t, doc, full=True):
     return {**{k: v for k, v in out.items() if v not in (None, [], 0) or v is False}, "evidence": t.get("evidence") or ""}
 
 
-def list_tasks(store, by, status=None, query=None, section=None, id=None):
+def list_tasks(store, by, status=None, query=None, section=None, project=None, app=None, id=None):
     doc = store._read("tasks.json")[0]
+    every, (projects, inbox) = hub._items(doc, "tasks", "tasks.json"), _known(store, doc)
     want = {"section": section} if section else {}
     _lists_by_name(doc, want)
-    tasks = [t for t in hub._items(doc, "tasks", "tasks.json")
-             if ("doing" if status == hub.DOING else status) in (None, "all", t.get("status"), hub.task_state(t)) and id in (None, t.get("id")) and all(t.get(k) == v for k, v in want.items())
-             and _hit(query, t.get("id"), t.get("title"), t.get("evidence"), *(x.get("text") for k in ("steps", "notes") for x in hub.task_items(t, k)))]
+    if project:
+        want["project"] = hub.find_project(store._read("paths.json")[0], every, project)
+    tasks = [t for t in every
+             if ("doing" if status == hub.DOING else status) in (None, "all", "archived", t.get("status"), hub.task_state(t)) and id in (None, t.get("id")) and all(t.get(k) == v for k, v in want.items())
+             and (id or bool(t.get("archived_at")) == (status == "archived")) and (not app or hub.task_app(t, inbox) == hub.app_name(app))
+             and _hit(query, t.get("id"), t.get("title"), t.get("evidence"), projects.get(t.get("project"), t.get("project")), hub.task_app(t, inbox), *(t.get(k) for k in hub.CHAT),
+                      *(x.get("text") for k in ("steps", "notes") for x in hub.task_items(t, k)))]
     if id and not tasks:
         raise hub.HubError(f"مفيش مهمة رقمها {id}", 404)
-    return {"tasks": [_task(t, doc, full=bool(id)) for t in tasks], **{k: v for k in hub.LISTS if (v := list(_names(doc, k).values()))}}
+    names = {} if id else {**({"projects": list(projects.values())} if projects else {}), **{k: v for k in hub.LISTS if (v := list(_names(doc, k).values()))}}
+    return {"tasks": [_task(t, doc, (projects, inbox), full=bool(id)) for t in tasks], **names}
 
 
 def _lists_by_name(doc, body):
@@ -100,12 +166,23 @@ def _items_body(note, **lists):
 
 def add_task(store, by, title, note=None, links=None, entries=None, steps=None, **fields):
     doc = store._read("tasks.json")[0]
-    same = next((t for t in hub._items(doc, "tasks", "tasks.json") if t.get("status") != "done" and _norm(t.get("title")).split() == _norm(title).split()), None)
+    same = next((t for t in hub._items(doc, "tasks", "tasks.json") if t.get("status") != "done" and not t.get("archived_at") and _norm(t.get("title")).split() == _norm(title).split()), None)
     if same:                             # كذا محرر بيسجّل لوحده، فنفس المهمة لا تدخل مرتين
         raise hub.HubError(f"المهمة دي متسجلة قبل كده برقم {same.get('id')}. كمّل عليها بـ update_task", 409)
     _lists_by_name(doc, fields)
+    folder = None if fields.get("project") else store.here.get("project")
+    fields = _chat(store, {**fields, **({"project": folder} if folder else {})})
     added = hub.task_add(store, {"title": title, **fields, **_items_body(note, links=links, entries=entries, steps=steps)})
-    return {"added": _task(added, store._read("tasks.json")[0])}
+    doc = store._read("tasks.json")[0]
+    out = {"added": _task(added, doc, _known(store, doc))}
+    if folder:
+        out["next"] = "المشروع اتاخد من المجلد المفتوح. لو المهمة لمشروع تاني، ابعت project بـ update_task"
+    elif not added.get("project"):
+        out["next"] = NO_PROJECT
+    return out
+
+
+NO_PROJECT = "المهمة دي مش مربوطة بمشروع. لو تعرفه، ابعت project بـ update_task"
 
 
 def update_task(store, by, id, evidence=None, note=None, links=None, entries=None, steps=None, **changes):
@@ -114,7 +191,10 @@ def update_task(store, by, id, evidence=None, note=None, links=None, entries=Non
         raise hub.HubError("حدّد التعديل: status أو tested أو evidence أو note أو غيرها")
     if changes.get("tested") and not evidence:
         raise hub.HubError("مع tested=true اكتب في evidence جرّبت إيه وإيه اللي حصل")
+    if changes.get("archived") and not note:
+        raise hub.HubError("مع archived=true اكتب السبب في note، مثلاً: مكررة مع T-12. وصاحب الجهاز يقدر يرجّعها")
     _lists_by_name(store._read("tasks.json")[0], changes)
+    starts = changes.get("start_steps") or changes.get("status") == hub.DOING
     for attempt in range(4):
         task = next((t for t in _load(store, "tasks.json", "tasks") if t.get("id") == id), None)
         if task is None:
@@ -122,7 +202,9 @@ def update_task(store, by, id, evidence=None, note=None, links=None, entries=Non
         left = [x["id"] for x in hub.task_items(task, "steps") if not x.get("done_at") and x.get("id") not in (changes.get("done_steps") or [])]
         if changes.get("status") == "done" and (left or steps):
             raise hub.HubError(f"لسه فيه فروع مفتوحة في {id}: {'، '.join(left) or 'اللي بتضيفها دلوقتي'}. اللي خلص ابعته في done_steps، ولو فيه حاجة هتتأجل سيب المهمة مفتوحة أو deferred", 409)
-        body = {"id": id, "rev": hub._rev(task), **changes}
+        # اللي بدأ الشغل يتسجل مكان اللي قبله. القفل وحده يكمّل الناقص بس، فاللي راجع وقفل مايمسحش محادثة اللي اشتغل
+        mine = starts or (changes.get("status") == "done" and not task.get("session_id"))
+        body = {"id": id, "rev": hub._rev(task), **(_chat(store, changes) if mine else changes)}
         if evidence:                     # الدليل يُضاف تحت القديم ولا يستبدله
             body["evidence"] = f"{task.get('evidence') or ''}\n{hub._now()} — {evidence}".strip()
         try:
@@ -133,7 +215,9 @@ def update_task(store, by, id, evidence=None, note=None, links=None, entries=Non
                 raise
     doc = store._read("tasks.json")[0]
     task = next(t for t in hub._items(doc, "tasks", "tasks.json") if t.get("id") == id)
-    out = {"updated": _task(task, doc)}
+    out = {"updated": _task(task, doc, _known(store, doc))}
+    if changes.get("status") == hub.DOING and not task.get("project"):
+        out["next"] = NO_PROJECT
     if changes.get("status") == "done" and hub.task_state(task) == "untested":
         out["next"] = "اتسجلت «خالص وما اتجرّبش». لو جرّبتها، ابعت tested=true ومعاها evidence."
     return out
@@ -188,13 +272,18 @@ _EXTRA = {"section": _SECTION, "type": _TYPE,
           "entries": _many("بنود تُضاف للعدّ في مهمة تجميع. المكرر لا يُحسب", {"type": "string"}),
           "links": _many("روابط https أو مسارات كاملة على الجهاز، بلا أي توكن أو باسورد", {
               "type": "object", "properties": {"url": {"type": "string"}, "label": {"type": "string"}}, "required": ["url"], "additionalProperties": False}),
-          "note": _s("ملاحظة تُضاف للمهمة بتاريخها واسمك")}
+          "note": _s("ملاحظة تُضاف للمهمة بتاريخها واسمك"),
+          "project": _s("المشروع: اسمه أو مجلده. اختار من projects اللي بترجع من list_tasks لو موجود. من غيره بيتاخد من المجلد المفتوح"),
+          "app": _s("بيتسجل لوحده. ابعته بس لو الشغل في برنامج تاني: " + "، ".join(hub.APPS)),
+          "session_id": _s("Session ID. OpenCode وClaude Code بيتسجل منهم لوحده. غيرهم ابعته لو تعرفه، وماتخمّنوش"),
+          "session_title": _s("اسم المحادثة لو تعرفه"),
+          "pinned": {"type": "boolean", "description": "تثبيت فوق القايمة. بطلب المالك بس"}}
 _CATS = "الفئة: " + "، ".join(f"{k}={v}" for k, v in hub.CATEGORIES.items())
 # الاسم: (الدالة، الوصف، المعاملات، المطلوب منها، قراءة فقط؟)
 TOOLS = {
     "list_tasks": (list_tasks, "يعرض مهام المالك وأسماء أقسامه وأنواعه. بدون status يعرض الكل.",
-                   {"status": _s("الحالة. in_progress جزء من open، وtested وuntested جزء من done", (*hub.TASK_STATUS, hub.DOING, "tested", "untested", "all")), "query": _s("كلمات بحث"),
-                    "section": _SECTION, "id": _s("رقم مهمة واحدة، فترجع بكل ملاحظاتها وبنودها")}, (), True),
+                   {"status": _s("الحالة. in_progress جزء من open، وtested وuntested جزء من done", (*hub.TASK_STATUS, hub.DOING, "tested", "untested", "archived", "all")), "query": _s("كلمات بحث في النص والمشروع والتطبيق واسم المحادثة والـ Session ID"),
+                    "section": _SECTION, "project": _s("مهام مشروع واحد: اسمه أو مجلده"), "app": _s("مهام تطبيق واحد، مثل OpenCode"), "id": _s("رقم مهمة واحدة، فترجع بكل ملاحظاتها وبنودها")}, (), True),
     "add_task": (add_task, "يضيف مهمة جديدة مفتوحة.",
                  {"title": _s("نص المهمة كما قاله المالك"), "priority": _s("الأولوية، والافتراضي medium", hub.PRIORITY),
                   "status": _s("in_progress لو هتبدأ فيها دلوقتي، فتتسجل ساعة البداية. الافتراضي open", ("open", hub.DOING)), **_EXTRA}, ("title",), False),
@@ -203,6 +292,7 @@ TOOLS = {
                      "tested": {"type": "boolean", "description": "اتجرّبت فعلاً واشتغلت؟ للمهام الخالصة فقط"},
                      "start_steps": _many("أرقام الفروع اللي بدأت شغل فيها دلوقتي، مثل B-2. المهمة نفسها بتبقى in_progress", {"type": "string"}, 60),
                      "done_steps": _many("أرقام الفروع اللي خلصت، مثل B-1", {"type": "string"}, 60), "reopen_steps": _many("أرقام فروع ترجع مفتوحة", {"type": "string"}, 60),
+                     "archived": {"type": "boolean", "description": "true يخفي مهمة مكررة أو اتسجلت بالغلط، ولازم معاها note بالسبب. false يرجّعها. مفيش حذف"},
                      "title": _s("النص الجديد"), "evidence": _s("الدليل: عملت إيه وجرّبته إزاي. يُضاف تحت الدليل القديم"), **_EXTRA}, ("id",), False),
     "list_memory": (list_memory, "يعيد قواعد المالك وقراراته المعتمدة. المعلّق والمؤرشف يظهران فقط لو طلبتهما في status، وهما غير معتمدين.",
                     {"status": _s("الافتراضي approved", ("approved", "pending", "archived", "all")), "category": _s(_CATS, hub.CATEGORIES)}, (), True),
@@ -256,13 +346,13 @@ class Mediator:
     def _name(info):
         name = info.get("name") if isinstance(info, dict) else None
         name = "".join(c for c in name if c.isprintable()).strip()[:60] if isinstance(name, str) else ""
-        return name or "وكيل غير معروف"
+        return name or UNKNOWN
 
-    def call(self, params, by):
+    def call(self, params, by, meta):
         name = params.get("name")
         if not isinstance(name, str) or name not in TOOLS:
             raise BadRequest(-32602, f"Unknown tool: {name}")
-        self.store.by = by
+        self.store.by, self.store.here = by, whoami(by, meta)
         failed = False
         try:
             out = TOOLS[name][0](self.store, by, **_arguments(name, params.get("arguments") or {}))
@@ -288,7 +378,7 @@ class Mediator:
             if method == "tools/list":
                 return {"tools": tool_list()}
             if method == "tools/call":
-                return self.call(params, self.client or self._name(None))
+                return self.call(params, self.client or self._name(None), meta)
             raise BadRequest(-32601, f"Method not found: {method}")
         if version not in MODERN:
             raise BadRequest(-32022, "Unsupported protocol version", {"supported": [*MODERN, *LEGACY], "requested": version})
@@ -298,7 +388,7 @@ class Mediator:
         elif method == "tools/list":
             result = {"tools": tool_list(), "ttlMs": 300000, "cacheScope": "public"}
         elif method == "tools/call":
-            result = self.call(params, self._name(meta.get(META + "clientInfo")))
+            result = self.call(params, self._name(meta.get(META + "clientInfo")), meta)
         else:
             raise BadRequest(-32601, f"Method not found: {method}")
         return {"resultType": "complete", **result, "_meta": {META + "serverInfo": info}}

@@ -373,10 +373,116 @@ class TaskItems(Base):
         hub.fill_hours(self.server.store)
         self.assertEqual((self.raw("tasks.json"), self.raw("changes.ndjson")), before)
 
+    def test_a_task_added_in_the_app_says_so(self):
+        self.assertEqual(self.ok("task/add", {"title": "بإيدي"})["tasks"][-1]["app"], "يدوي")
+        self.assertIsNone(self.state()["tasks"][1]["app"])        # قديمة ومحدش عارف مين كتبها
+
     def test_untouched_tasks_keep_their_exact_shape(self):
         before = self.get_json("tasks.json")["tasks"]
         self.add(target_count=3, add_entries=["x"])
         self.assertEqual(self.get_json("tasks.json")["tasks"][:2], before)
+
+
+class Projects(Base):
+    """المهمة تعرف مشروعها وتطبيقها ومحادثتها، والمشروع يفضل في مكانه."""
+
+    def setUp(self):
+        super().setUp()
+        self.code = self.file("My_App")
+        os.makedirs(os.path.join(self.code, "src"))
+        self.put("paths.json", {"projects": [{"id": "app", "name": "My_App (Telegram)", "path": self.code.replace("\\", "/")}, {"id": "docs", "name": "كتاب الأسئلة", "path": self.root + "/docs"},
+                                             {"id": "part", "name": "كود التطبيق", "path": self.root + "/open", "part_of": "app"}, {"id": "old", "name": "قديم", "path": self.root + "/old", "archived_at": "2026-01-01"}]})
+
+    def task(self, id):
+        return next(t for t in self.state()["tasks"] if t["id"] == id)
+
+    def set(self, id="T-17", **body):
+        self.ok("task/update", {"id": id, "rev": self.task(id)["rev"], **body})
+        return next(t for t in self.get_json("tasks.json")["tasks"] if t["id"] == id)
+
+    def test_a_name_an_id_or_a_folder_all_mean_the_same_project(self):
+        for value in ("app", "My_App (Telegram)", "my app", "MY_APP", self.code, self.code.upper(), os.path.join(self.code, "src", "deep"), "part", "كود التطبيق", self.root + "/open/x"):
+            self.assertEqual(self.set(project=value)["project"], "app", value)
+            self.set(project=None)
+        self.assertEqual(self.set(project="كتاب الاسئله")["project"], "docs")
+        self.assertEqual(self.set(project=self.code + "2")["project"], "My_App2")       # مجلد جاره بنفس البداية مش هو
+
+    def test_an_unknown_name_is_kept_as_written_and_spelled_one_way(self):
+        self.assertEqual(self.set(project="  دليل الأدوات ")["project"], "دليل الأدوات")
+        self.assertEqual(self.set("T-01", project="دليل الادوات")["project"], "دليل الأدوات")
+        found = {p["id"]: p for p in self.state()["projects"]}
+        self.assertEqual((found["دليل الأدوات"]["places"], found["app"]["places"], "part" in found, "old" in found), ([], ["app", "part"], False, False))
+        self.assertNotIn("project", self.set(project=""))
+
+    def test_projects_never_copy_or_touch_the_folders(self):
+        before = sorted(os.listdir(self.code))
+        self.set(project="app")
+        self.assertEqual((sorted(os.listdir(self.code)), self.get_json("paths.json")["projects"][0]["path"]), (before, self.code.replace("\\", "/")))
+
+    def test_app_and_chat(self):
+        t = self.set(app="claude-code", session_id=" ses_1 ", session_title="محادثة\nطويلة")
+        self.assertEqual((t["app"], t["session_id"], t["session_title"]), ("Claude Code", "ses_1", "محادثة طويلة"))
+        for sent, saved in (("opencode", "OpenCode"), ("antigravity-client", "Antigravity"), ("Alpha Code", "AlphaCode"), ("Cursor", "Cursor")):
+            self.assertEqual(self.set(app=sent)["app"], saved)
+        t = self.set(app="", session_id=None, session_title="")
+        self.assertFalse({"app", "session_id", "session_title"} & set(t))
+
+    def test_bad_values_change_nothing(self):
+        before = self.raw("tasks.json")
+        for body in ({"project": "x" * 121}, {"project": 5}, {"app": ["x"]}, {"session_id": "x" * 201}, {"pinned": "yes"}, {"archived": 1}, {"pinned": None}):
+            self.fail("task/update", {"id": "T-17", "rev": self.task("T-17")["rev"], **body}, 400)
+        self.assertEqual(self.raw("tasks.json"), before)
+
+    def test_pin_is_a_mark_that_comes_and_goes(self):
+        self.assertIs(self.set(pinned=True)["pinned"], True)
+        self.assertNotIn("pinned", self.set(pinned=False))
+
+    def test_archive_hides_from_every_count_and_deletes_nothing(self):
+        t = self.set(archived=True)
+        self.fresh(t["archived_at"])
+        state, saved = self.state(), self.get_json("resume_state.json")["counts"]
+        self.assertEqual((state["report"]["counts"]["open"], state["report"]["counts"]["total"], state["report"]["counts"]["archived"], saved["open"], saved["total"]), (0, 1, 1, 0, 1))
+        self.assertNotIn("T-17", state["report"]["text"])
+        self.assertEqual(len(state["tasks"]), 2)
+        self.assertNotIn("archived_at", self.set(archived=False))
+        self.assertEqual(self.get_json("resume_state.json")["counts"]["open"], 1)
+
+    def test_old_tasks_get_their_app_from_who_recorded_them_without_a_write(self):
+        doc = self.get_json("tasks.json")
+        doc["tasks"] += [{"id": "T-18", "title": "a", "status": "open", "created_by": "claude-code"}, {"id": "T-19", "title": "b", "status": "open", "inbox_id": "V-00000009"}]
+        self.put("tasks.json", doc)
+        self.put("settings.json", {"inbox_app": "telegram"})
+        before = self.raw("tasks.json")
+        self.assertEqual([(t["app"], t["app_saved"]) for t in self.state()["tasks"][-2:]], [("Claude Code", False), ("Telegram", False)])
+        self.assertEqual(self.raw("tasks.json"), before)
+
+    def test_inbox_tasks_say_where_they_came_from(self):
+        self.put("inbox.md", INBOX)
+        self.put("settings.json", {"inbox_app": "Telegram"})
+        self.ok("inbox/merge", {"ids": ["V-00000003"]})
+        self.assertEqual(self.get_json("tasks.json")["tasks"][-1]["app"], "Telegram")
+
+    def test_export_text_and_file(self):
+        t = self.set(project="app", session_id="ses_9", add_steps=["أول فرع"], add_notes=["ملاحظة"], evidence="دليل")
+        with mock.patch.object(hub, "_explorer") as shown:
+            status, out, _ = self.req("POST", "/api/export", {"id": "T-17"})
+            self.assertEqual((status, set(out), os.path.exists(self.file("exports"))), (200, {"text"}, False))
+            for part in (t["title"], "My_App (Telegram)", "Session ID: ses_9", "- [ ] B-1 أول فرع", "ملاحظة", "دليل"):
+                self.assertIn(part, out["text"])
+            shown.assert_not_called()
+            status, out, _ = self.req("POST", "/api/export", {"id": "T-17", "file": True})
+            shown.assert_called_once()
+        with open(self.file("exports/T-17.md"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), out["text"])
+        self.assertEqual(os.listdir(self.file("exports")), ["T-17.md"])
+
+    def test_export_never_leaves_its_folder(self):
+        self.put("tasks.json", {"tasks": [{"id": "..\\..\\x", "title": "a", "status": "open"}]})
+        with mock.patch.object(hub, "_explorer") as shown:
+            self.assertEqual(self.req("POST", "/api/export", {"id": "..\\..\\x", "file": True})[0], 409)
+            self.assertEqual(self.req("POST", "/api/export", {"id": "T-99"})[0], 404)
+            shown.assert_not_called()
+        self.assertFalse(os.path.exists(self.file("exports")))
 
 
 class Sync(Base):

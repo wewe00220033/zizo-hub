@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.7.0 - 2026-12-23
+
+- **Projects.** Every task can belong to a project. The new Projects screen shows projects with open tasks first, with their counts; the rest are folded below. Open a project to see its tasks, open its folder, or add a task to it. Project files stay where they are: nothing is copied or moved.
+- **Which app and which chat.** A task remembers the app (OpenCode, Claude Code, Antigravity and so on), the chat's name and its Session ID, for the last chat that started working on it.
+- **Agents do not have to write any of that.** The connector learns it from the editor: OpenCode sends its Session ID with each call, and Claude Code gives it to the connector when it starts. The project comes from the open folder. The chat's name is read from the editor's own files on your computer, read only. What an agent writes itself always wins.
+- **Quick actions** on every task, from the dots button or a right click: pin, rename, copy (Session ID, chat name, Project ID, or a ready "continue this task" message for any agent), move to a project or a section, export as text or a file, and archive.
+- **Archive instead of delete.** An archived task leaves the lists and the counts, stays in the file, and comes back with one click. An agent can archive a task only with a written reason.
+- Search finds tasks by project, app, chat name, Session ID and branches too, and says when there are more results under another state.
+- `list_tasks` takes `project` and `app`. `add_task` and `update_task` take `project`, `app`, `session_id`, `session_title` and `pinned`; `update_task` also takes `archived`.
+- `settings.json` can name the program that writes to the inbox: `{"inbox_app": "Telegram"}`.
+- Existing data needs no change. Older versions can still read the file and keep the new fields when they save.
+
 ## 1.6.0 - 2026-12-22
 
 - A new look with depth: cards on a soft background, thin borders, light shadows and glass menus, in both the dark and the light theme.

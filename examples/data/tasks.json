@@ -53,7 +53,12 @@
           "at": "2026-01-15 10:00"
         }
       ],
-      "started_at": "2026-01-15 10:20"
+      "started_at": "2026-01-15 10:20",
+      "project": "P-001",
+      "app": "Claude Code",
+      "session_id": "3f2a9c10-0000-4000-8000-000000000001",
+      "session_title": "تصميم صفحة البداية",
+      "pinned": true
     },
     {
       "id": "T-02",
@@ -63,7 +68,11 @@
       "evidence": "",
       "created_at": "2026-01-15",
       "section": "S-01",
-      "type": "K-01"
+      "type": "K-01",
+      "project": "P-001",
+      "app": "OpenCode",
+      "session_id": "ses_example_0002",
+      "session_title": "نموذج التسجيل"
     },
     {
       "id": "T-03",

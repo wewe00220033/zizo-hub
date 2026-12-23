@@ -2,6 +2,7 @@
 """اختبارات الوسيط (برنامج حقيقي عبر stdio)، وفتح المسارات، والشجرة."""
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -21,8 +22,9 @@ META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontex
 class Client:
     """محرر وهمي يشغّل hub_mcp.py كما تشغّله المحررات."""
 
-    def __init__(self, root, name="TestAgent", hello=True):
-        self.p = subprocess.Popen([sys.executable, "-B", os.path.join(hub.APP_DIR, "hub_mcp.py"), "--data-dir", root],
+    def __init__(self, root, name="TestAgent", hello=True, cwd=None, env=None):
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}      # الاختبارات ممكن تشتغل من جوه Claude Code
+        self.p = subprocess.Popen([sys.executable, "-B", os.path.join(hub.APP_DIR, "hub_mcp.py"), "--data-dir", root], cwd=cwd, env={**clean, **(env or {})},
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.n = 0
         if hello:
@@ -43,8 +45,8 @@ class Client:
         assert reply["id"] == self.n, reply
         return reply
 
-    def tool(self, name, **args):
-        r = self.rpc("tools/call", {"name": name, "arguments": args})["result"]
+    def tool(self, name, _meta=None, **args):
+        r = self.rpc("tools/call", {"name": name, "arguments": args, **({"_meta": _meta} if _meta else {})})["result"]
         return r["isError"], r["content"][0]["text"]
 
     def close(self):
@@ -257,6 +259,117 @@ class TaskTools(McpBase):
         self.assertEqual([p["exists"] for p in self.good(c, "list_paths")["projects"]], [True, False])
         r = self.good(c, "add_recipe", title="نشر", category="النشر", steps=["أ", "ب"])["added"]
         self.assertEqual((r["id"], r["last_verified"]), ("R-001", None))
+
+
+class WhoIsWorking(McpBase):
+    """المشروع والتطبيق والمحادثة من المحرر نفسه، من غير ما الوكيل يكتبهم."""
+
+    def setUp(self):
+        super().setUp()
+        # مجلد المشاريع بره AppData زي الحقيقي: مجلد الاختبارات المؤقت جوه AppData، والوسيط بيتجاهله
+        self.home = tempfile.mkdtemp()
+        self.addCleanup(hub.shutil.rmtree, self.home, True)
+        self.work = os.path.join(self.home, "work", "Shop_App")
+        os.makedirs(os.path.join(self.work, "src"))
+        self.env = {"LOCALAPPDATA": os.path.join(self.home, "local"), "APPDATA": os.path.join(self.home, "roaming"), "USERPROFILE": self.home, "XDG_DATA_HOME": os.path.join(self.home, "data")}
+        self.put("paths.json", {"projects": [{"id": "shop", "name": "المتجر", "path": self.work.replace("\\", "/")}]})
+
+    def saved(self, id):
+        t = next(t for t in self.get_json("tasks.json")["tasks"] if t["id"] == id)
+        return tuple(t.get(k) for k in ("project", "app", "session_id", "session_title"))
+
+    def opencode_chat(self, sid, title):
+        os.makedirs(os.path.join(self.home, "data", "opencode"))
+        db = sqlite3.connect(os.path.join(self.home, "data", "opencode", "opencode.db"))
+        db.execute("create table session_v2 (id text, title text)")
+        db.execute("insert into session_v2 values (?, ?)", (sid, title))
+        db.commit()
+        db.close()
+
+    def test_opencode(self):
+        self.opencode_chat("ses_abc", "إصلاح الدفع")
+        c = self.client(name="opencode", cwd=os.path.join(self.work, "src"), env=self.env)
+        got = self.good(c, "add_task", _meta={"ai.opencode/sessionID": "ses_abc"}, title="أصلّح الدفع")
+        self.assertEqual((got["added"]["project"], got["added"]["app"], got["added"]["session_id"], got["added"]["session_title"]), ("المتجر", "OpenCode", "ses_abc", "إصلاح الدفع"))
+        self.assertIn("المجلد المفتوح", got["next"])
+        self.assertEqual(self.saved("T-18"), ("shop", "OpenCode", "ses_abc", "إصلاح الدفع"))
+        for query in ("ses_abc", "اصلاح الدفع", "المتجر", "opencode"):
+            self.assertEqual([t["id"] for t in self.good(c, "list_tasks", query=query)["tasks"]], ["T-18"], query)
+        for args in ({"project": "المتجر"}, {"project": self.work}, {"app": "OpenCode"}):
+            self.assertEqual([t["id"] for t in self.good(c, "list_tasks", **args)["tasks"]], ["T-18"], args)
+        self.assertEqual(self.good(c, "list_tasks")["projects"], ["المتجر"])
+
+    def test_claude_code(self):
+        folder = os.path.join(self.home, ".claude", "projects", "x")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "11-22.jsonl"), "w", encoding="utf-8") as f:
+            f.write('{"type":"custom-title","customTitle":"قديم"}\n' + "x" * 700_000 + '\n{"type":"custom-title","customTitle":"المتجر \\"الجديد\\"","sessionId":"11-22"}\n')
+        c = self.client(name="claude-code", env={**self.env, "CLAUDE_CODE_SESSION_ID": "11-22", "CLAUDE_PROJECT_DIR": self.work})
+        self.good(c, "add_task", title="x")
+        self.assertEqual(self.saved("T-18"), ("shop", "Claude Code", "11-22", 'المتجر "الجديد"'))
+
+    def test_another_editor_started_from_claude_does_not_take_its_chat(self):
+        c = self.client(name="antigravity-client", cwd=self.home, env={**self.env, "CLAUDE_CODE_SESSION_ID": "11-22", "CLAUDE_PROJECT_DIR": self.work})
+        got = self.good(c, "add_task", title="x")
+        self.assertEqual(self.saved("T-18"), (None, "Antigravity", None, None))
+        self.assertIn("project", got["next"])
+
+    def test_install_folders_and_drives_are_not_projects(self):
+        inside = os.path.join(self.home, "local", "Programs", "editor")
+        os.makedirs(inside)
+        for i, cwd in enumerate((inside, self.home, os.path.splitdrive(self.home)[0] + "\\")):
+            new = self.good(self.client(name="x", cwd=cwd, env=self.env), "add_task", title=f"مهمة {i}")["added"]
+            self.assertNotIn("project", new, cwd)
+
+    def test_an_open_folder_that_is_not_saved_gives_its_name(self):
+        other = os.path.join(self.home, "work", "شغل جديد")
+        os.makedirs(other)
+        self.assertEqual(self.good(self.client(name="opencode", cwd=other, env=self.env), "add_task", title="x")["added"]["project"], "شغل جديد")
+
+    def test_what_the_agent_says_wins(self):
+        self.opencode_chat("ses_abc", "من الملف")
+        c, meta = self.client(name="opencode", cwd=self.work, env=self.env), {"ai.opencode/sessionID": "ses_abc"}
+        got = self.good(c, "add_task", _meta=meta, title="a", project="بوت", session_title="اسم تاني")
+        self.assertEqual((self.saved("T-18"), "next" in got), (("بوت", "OpenCode", "ses_abc", "اسم تاني"), False))
+        self.good(c, "add_task", _meta=meta, title="b", app="AlphaCode")
+        self.assertEqual(self.saved("T-19"), ("shop", "AlphaCode", None, None))      # محادثة OpenCode مش بتاعة برنامج تاني
+
+    def test_the_chat_that_starts_the_work_is_the_one_shown(self):
+        a = self.client(name="opencode", cwd=self.work, env=self.env)
+        b = self.client(name="antigravity-client", cwd=self.home, env=self.env)
+        self.good(a, "add_task", _meta={"ai.opencode/sessionID": "ses_1"}, title="x", steps=["أ"])
+        self.good(a, "update_task", _meta={"ai.opencode/sessionID": "ses_2"}, id="T-18", note="ملاحظة من محادثة تانية")
+        self.assertEqual(self.saved("T-18")[1:3], ("OpenCode", "ses_1"))
+        self.good(a, "update_task", _meta={"ai.opencode/sessionID": "ses_2"}, id="T-18", start_steps=["B-1"])
+        self.assertEqual(self.saved("T-18")[1:3], ("OpenCode", "ses_2"))
+        self.good(b, "update_task", id="T-18", status="done", done_steps=["B-1"])      # اللي قفل مش هو اللي اشتغل
+        self.assertEqual(self.saved("T-18")[1:3], ("OpenCode", "ses_2"))
+        self.good(b, "update_task", id="T-18", status="in_progress")
+        self.assertEqual(self.saved("T-18"), ("shop", "Antigravity", None, None))
+
+    def test_broken_editor_files_never_stop_a_task(self):
+        os.makedirs(os.path.join(self.home, "data", "opencode"))
+        with open(os.path.join(self.home, "data", "opencode", "opencode.db"), "w") as f:
+            f.write("not a database")
+        c = self.client(name="opencode", cwd=self.work, env=self.env)
+        for i, sid in enumerate(("ses_1", "x" * 500, "", 5)):
+            self.good(c, "add_task", _meta={"ai.opencode/sessionID": sid}, title=f"مهمة {i}")
+        self.assertEqual([t.get("session_id") for t in self.get_json("tasks.json")["tasks"][2:]], ["ses_1", None, None, None])
+
+    def test_archiving_needs_a_reason_and_can_be_undone(self):
+        c = self.client(name="opencode")
+        self.assertIn("note", c.tool("update_task", id="T-17", archived=True)[1])
+        self.good(c, "update_task", id="T-17", archived=True, note="مكررة مع T-01")
+        ids = lambda **a: [t["id"] for t in self.good(c, "list_tasks", **a)["tasks"]]
+        self.assertEqual((ids(), ids(status="open"), ids(status="archived"), ids(id="T-17")), (["T-01"], [], ["T-17"], ["T-17"]))
+        self.assertEqual(self.good(c, "add_task", title="أول مهمة (V-00000001)")["added"]["id"], "T-18")      # المؤرشفة مابتمنعش واحدة جديدة
+        self.good(c, "update_task", id="T-17", archived=False)
+        self.assertEqual(ids(status="archived"), [])
+
+    def test_pin(self):
+        c = self.client()
+        self.assertTrue(self.good(c, "update_task", id="T-17", pinned=True)["updated"]["pinned"])
+        self.assertNotIn("pinned", self.good(c, "update_task", id="T-17", pinned=False)["updated"])
 
 
 class Gate(McpBase):

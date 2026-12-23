@@ -32,7 +32,7 @@ from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import PureWindowsPath
 
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 PROGRAM_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else APP_DIR
 APP_ID = "zizo-hub"
@@ -68,6 +68,8 @@ LISTS = {"sections": "S", "types": "K"}                 # قوائم يعمله�
 TASK_LISTS = {"section": "sections", "type": "types"}
 TASK_ITEMS = {"steps": "B", "entries": "E", "links": "L", "notes": "N"}      # steps: فروع المهمة
 MAX_ITEMS = 2000                # بنود المهمة الواحدة، وأكبر هدف لمهمة تجميع
+APPS = ("OpenCode", "Antigravity", "Claude Code", "AlphaCode", "Telegram", "يدوي")      # اقتراحات. أي اسم تاني مقبول
+CHAT = {"session_id": ("رقم المحادثة", 200), "session_title": ("اسم المحادثة", 300)}    # آخر محادثة اشتغلت على المهمة
 
 PATH_GROUPS = ("projects", "tools_and_skills")
 TREE_LIMIT = 200
@@ -120,6 +122,12 @@ def _text(value, label, limit, required=True):
     return value
 
 
+def norm(text):
+    """للمقارنة والبحث: من غير تشكيل، والهمزات والتاء المربوطة سواء."""
+    text = re.sub(r"[\u064b-\u0652\u0640]", "", str(text).lower())
+    return text.translate(str.maketrans("أإآىة", "ااايه"))
+
+
 def _number(value, label, top):
     if value in (None, ""):
         return None
@@ -149,6 +157,7 @@ class Store:
         self.root = os.path.abspath(root)
         self.lock = threading.RLock()
         self.by = None                   # اسم الوكيل لو التعديل جاي من الوسيط
+        self.here = {}                   # تطبيق الوكيل ومحادثته ومجلده، من الوسيط
 
     def _path(self, name):
         return os.path.join(self.root, name)
@@ -347,7 +356,7 @@ def _created(task):
 def _sync_counts(store):
     """resume_state.json يقرأه الوكلاء للاستئناف، فنُبقي عدّاده مطابقاً لـ tasks.json."""
     def fn(doc):
-        tasks = _items(store._read("tasks.json")[0], "tasks", "tasks.json")
+        tasks = [t for t in _items(store._read("tasks.json")[0], "tasks", "tasks.json") if not t.get("archived_at")]
         counts = {"total": len(tasks), **{s: sum(t.get("status") == s for t in tasks) for s in ("done", "open", "deferred", "missed")}}
         if doc.get("counts") == counts:
             return []
@@ -405,6 +414,65 @@ def task_progress(task):
 
 def user_list(doc, key):
     return _items(doc, key, "tasks.json") if key in doc else []
+
+
+def app_name(value):
+    """«claude-code» و«Claude» و«antigravity-client» أسماء لنفس البرامج. الاسم الغريب يفضل زي ما هو."""
+    value = str(value or "").strip()
+    flat = re.sub(r"[^a-z]", "", value.lower())
+    return next((name for name in APPS[:5] if name.split()[0].lower() in flat), value or None)
+
+
+def task_app(task, inbox_app=None):
+    """المهام القديمة مالهاش تطبيق محفوظ، فنعرفه من اللي سجّلها. من غيره مانخمّنش."""
+    return task.get("app") or app_name(task.get("created_by")) or (inbox_app if task.get("inbox_id") else None)
+
+
+def _projects(paths_doc):
+    rows = [p for p in paths_doc.get("projects") or [] if isinstance(p, dict) and isinstance(p.get("id"), str)]
+    return sorted(rows, key=lambda p: bool(p.get("archived_at")))
+
+
+def _plain(name):
+    """«My_App (Telegram)» و«my app» نفس المشروع."""
+    return " ".join(re.sub(r"[_\-]+", " ", re.sub(r"\(.*?\)", " ", norm(name))).split())
+
+
+def find_project(paths_doc, tasks, value):
+    """اسم أو رقم أو مجلد ➔ اللي يتحفظ في المهمة: رقم المشروع من paths.json، أو الاسم نفسه لو مش متسجل هناك."""
+    value, found, rows = _text(value, "المشروع", 1000, required=False), None, _projects(paths_doc)
+    if _LOCAL_PATH.match(value):
+        value = os.path.abspath(value)
+        here, inside = os.path.normcase(value), []
+        for p in rows:
+            root = os.path.normcase(os.path.abspath(p["path"])) if isinstance(p.get("path"), str) else ""
+            if root and (here == root or here.startswith(root.rstrip("\\") + "\\")):
+                inside.append((len(root), p))
+        found = max(inside, key=lambda x: x[0])[1] if inside else None
+        value = (os.path.basename(value) or value)[:120]
+    elif value:
+        tries = (lambda p: p["id"] == value, lambda p: norm(p.get("name")) == norm(value), lambda p: _plain(p.get("name")) == _plain(value))
+        found = next((p for same in tries for p in rows if same(p)), None)
+    if found:
+        return found.get("part_of") or found["id"]
+    value = _text(value, "المشروع", 120, required=False)
+    return next((t["project"] for t in tasks if isinstance(t.get("project"), str) and _plain(t["project"]) == _plain(value)), value) or None
+
+
+def project_list(paths_doc, tasks):
+    """مشاريع paths.json، ومعاها أي اسم مكتوب في مهمة ومش متسجل هناك. places: مجلدات المشروع. الملفات نفسها مابتتنقلش ولا بتتنسخ."""
+    used = {t.get("project") for t in tasks if isinstance(t.get("project"), str) and t.get("project")}
+    rows, out = {}, {}
+    for p in _projects(paths_doc):
+        if not p.get("archived_at") or p["id"] in used:
+            rows.setdefault(p["id"], p)
+    for key in sorted(rows, key=lambda k: rows[k].get("part_of") in rows):       # الأصل قبل اللي جزء منه
+        p = rows[key]
+        top = p["part_of"] if p.get("part_of") in out else key
+        out.setdefault(top, {"id": key, "name": str(p.get("name") or key), "places": []})["places"].append(key)
+    for name in sorted(used - set(rows)):
+        out[name] = {"id": name, "name": name, "places": []}
+    return list(out.values())
 
 
 def _item_fields(key, value):
@@ -481,9 +549,26 @@ def _mark_steps(task, ids, mark):
         _set_status(task, DOING)
 
 
-def _task_fields(doc, task, body, by):
+def _flag(value, label):
+    if type(value) is not bool:
+        raise HubError(f"{label}: قيمة غير صحيحة")
+    return value
+
+
+def _task_fields(store, doc, task, body):
     """الحقول الاختيارية، مشتركة بين الإضافة والتعديل. الفاضي منها لا يُكتب في الملف."""
     new = {}
+    if "project" in body:
+        new["project"] = find_project(store._read("paths.json")[0], _items(doc, "tasks", "tasks.json"), body["project"]) if body["project"] else None
+    if "app" in body:
+        new["app"] = app_name(_text(body["app"], "التطبيق", 60, required=False))
+    for field, (label, limit) in CHAT.items():
+        if field in body:
+            new[field] = " ".join(_text(body[field], label, limit, required=False).split()) or None
+    if "pinned" in body:
+        new["pinned"] = _flag(body["pinned"], "التثبيت") or None
+    if "archived" in body:               # الأرشفة بتخفيها من القوايم والعدّ، ومكانها في الملف زي ما هو
+        new["archived_at"] = (task.get("archived_at") or _now()) if _flag(body["archived"], "الأرشفة") else None
     for field, key in TASK_LISTS.items():
         if field in body:
             value = body[field] or None
@@ -500,7 +585,7 @@ def _task_fields(doc, task, body, by):
             task[field] = value
     for key in TASK_ITEMS:
         if "add_" + key in body:
-            _add_items(task, key, body["add_" + key], by)
+            _add_items(task, key, body["add_" + key], store.by)
     for field, mark in STEP_MARKS.items():
         if field in body:
             _mark_steps(task, body[field], mark)
@@ -522,8 +607,8 @@ def task_add(store, body):
     def fn(doc):
         tasks = _items(doc, "tasks", "tasks.json")
         task = {"id": _next_id(tasks, "T", 2), "title": title, "status": "open", "priority": priority, "evidence": "", "created_at": _now(),
-                **({"started_at": _now()} if doing else {}), **({"created_by": store.by} if store.by else {})}
-        _task_fields(doc, task, body, store.by)
+                **({"started_at": _now()} if doing else {}), **({"created_by": store.by} if store.by else {"app": APPS[-1]})}
+        _task_fields(store, doc, task, body)
         tasks.append(task)
         doc["updated_at"] = _now()
         return [(task["id"], None, _copy(task))]
@@ -553,7 +638,7 @@ def task_update(store, body):
             if task.get("status") != "done":
                 raise HubError("علّم المهمة «خالص» الأول، وبعدها حدّد اتجرّبت ولا لأ")
             task["tested"] = body["tested"]
-        _task_fields(doc, task, body, store.by)
+        _task_fields(store, doc, task, body)
         if task == before:
             return []
         doc["updated_at"] = task["updated_at"] = _now()
@@ -638,6 +723,15 @@ def inbox_name(store):
     return name
 
 
+def inbox_app(store):
+    """اسم التطبيق اللي بيكتب في الوارد، من settings.json: {"inbox_app": "Telegram"}. اختياري."""
+    try:
+        value = store._read("settings.json")[0].get("inbox_app")
+    except HubError:
+        return None
+    return app_name(value) if isinstance(value, str) else None
+
+
 def inbox_tasks(store, tasks_doc):
     """مهام كتبها برنامج خارجي في ملف الوارد ولم تُضم بعد. الملف نفسه للقراءة فقط هنا."""
     name = inbox_name(store)
@@ -663,13 +757,15 @@ def inbox_merge(store, body):
     if not isinstance(wanted, list) or not wanted or not all(isinstance(x, str) for x in wanted):
         raise HubError("مفيش مهام للضم")
 
+    app = inbox_app(store)
+
     def fn(doc):
         tasks = _items(doc, "tasks", "tasks.json")
         diff = []
         for v in inbox_tasks(store, doc):
             if v["id"] in wanted:
                 task = {"id": _next_id(tasks, "T", 2), "title": v["text"][:500], "status": "done" if v["checked"] else "open", "priority": "medium",
-                        "evidence": v["text"] if len(v["text"]) > 500 else "", "inbox_id": v["id"], "created_at": v["date"] or _now()}
+                        "evidence": v["text"] if len(v["text"]) > 500 else "", "inbox_id": v["id"], "created_at": v["date"] or _now(), **({"app": app} if app else {})}
                 if v["checked"]:
                     task.update(done_at=_now(), tested=False)
                 tasks.append(task)
@@ -973,13 +1069,51 @@ def path_tree(store, body):
     return {"items": [{"name": name, "dir": not is_file} for is_file, _, name in rows[:TREE_LIMIT]], "more": max(0, len(rows) - TREE_LIMIT)}
 
 
-QUERIES = {"open": path_open, "tree": path_tree}
+def task_markdown(store, task, doc):
+    """المهمة كلها كنص واحد، ينفع يتلزق عند أي وكيل."""
+    names = {p["id"]: p["name"] for p in project_list(store._read("paths.json")[0], [task])}
+    lists = {field: next((x.get("name") for x in user_list(doc, key) if x.get("id") == task.get(field)), None) for field, key in TASK_LISTS.items()}
+    rows = [("الحالة", TASK_STATE.get(task_state(task))), ("الأولوية", PRIORITY.get(task.get("priority"))), ("المشروع", names.get(task.get("project"))),
+            ("القسم", lists["section"]), ("النوع", lists["type"]), ("التطبيق", task_app(task, inbox_app(store))), ("المحادثة", task.get("session_title")), ("Session ID", task.get("session_id")),
+            ("اتسجلت", _created(task)), ("البداية", task.get("started_at")), ("النهاية", task.get("done_at"))]
+    out = [f"# {task.get('id')} · {task.get('title')}", "", *(f"- {k}: {v}" for k, v in rows if v)]
+    line = {"steps": lambda x: f"- [{'x' if x.get('done_at') else ' '}] {x.get('id')} {x.get('text')}", "entries": lambda x: f"- {x.get('text') or '(واحد)'}",
+            "links": lambda x: f"- {x.get('label') or 'رابط'}: {x.get('url')}", "notes": lambda x: f"- {x.get('at') or ''}{' · ' + x['by'] if x.get('by') else ''}: {x.get('text')}"}
+    for key, label in {"steps": "الفروع", "entries": "البنود", "links": "الروابط", "notes": "الملاحظات"}.items():
+        if items := task_items(task, key):
+            out += ["", f"## {label}", *map(line[key], items)]
+    return "\n".join(out + (["", "## الدليل", str(task["evidence"])] if task.get("evidence") else [])) + "\n"
+
+
+def task_export(store, body):
+    """نص المهمة. ومع file=true يتكتب كمان في exports جوه مجلد البيانات، ويتشاور عليه في Windows."""
+    doc = store._read("tasks.json")[0]
+    task = _pick(_items(doc, "tasks", "tasks.json"), body, check=False)
+    text = task_markdown(store, task, doc)
+    if body.get("file") is not True:
+        return {"text": text}
+    if not re.fullmatch(r"[\w-]{1,40}", str(task["id"])):          # الرقم ممكن يكون مكتوب باليد
+        raise HubError("رقم المهمة ماينفعش اسم ملف", 409)
+    folder = store._path("exports")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"{task['id']}.md")
+    tmp = f"{path}.{secrets.token_hex(4)}.tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    os.replace(tmp, path)
+    _explorer(f'/select,"{path}"')
+    return {"text": text, "file": path.replace("\\", "/")}
+
+
+QUERIES = {"open": path_open, "tree": path_tree, "export": task_export}
 
 
 # ======================================================================
 # القراءة والتقرير (كود حتمي)
 # ======================================================================
 def build_report(tasks, notes, inbox):
+    archived = sum(bool(t.get("archived_at")) for t in tasks)
+    tasks = [t for t in tasks if not t.get("archived_at")]
     by = {s: [t for t in tasks if t.get("status") == s] for s in TASK_STATUS}
     by["open"].sort(key=lambda t: list(PRIORITY).index(t["priority"]) if t.get("priority") in PRIORITY else 9)
     stale = [t for t in by["open"] if (_days_since(_created(t)) or 0) > STALE_DAYS]
@@ -988,7 +1122,7 @@ def build_report(tasks, notes, inbox):
     kind = {k: [t for t in tasks if task_state(t) == k] for k in ("doing", "tested", "untested", "done")}
     counts = {"total": len(tasks), **{s: len(v) for s, v in by.items()}, "doing": len(kind["doing"]),
               "tested": len(kind["tested"]), "untested": len(kind["untested"]), "unmarked": len(kind["done"]), "stale": len(stale), "recent_done": len(recent),
-              "pending_notes": len(pending), "inbox": len(inbox)}
+              "pending_notes": len(pending), "inbox": len(inbox), "archived": archived}
 
     def rows(title, items, line):
         return [f"## {title} ({len(items)})"] + ([line(x) for x in items] or ["- مفيش"]) + [""]
@@ -1044,12 +1178,14 @@ def build_state(store):
         it["rev"] = _rev(it)
         if isinstance(it.get("path"), str):
             it["exists"], it["dir"] = os.path.exists(it["path"]), os.path.isdir(it["path"])
+    from_inbox = inbox_app(store)
     state = {
         "app": VERSION, "today": _today(), "root": store.root.replace("\\", "/"), "errors": errors, "inbox": inbox,
         "labels": {"status": TASK_STATUS, "state": TASK_STATE, "priority": PRIORITY, "category": CATEGORIES, "source": SOURCES},
-        "trusted": TRUSTED, "stale_days": STALE_DAYS, "recent_days": RECENT_DAYS, **lists,
+        "trusted": TRUSTED, "stale_days": STALE_DAYS, "recent_days": RECENT_DAYS, **lists, "projects": project_list(paths, tasks), "apps": APPS,
         "tasks": [{**t, **{k: task_items(t, k, live=False) for k in TASK_ITEMS}, "rev": _rev(t), "state": task_state(t), "progress": task_progress(t),
-                   "created": _created(t), "age": _days_since(_created(t))} for t in tasks],
+                   "created": _created(t), "age": _days_since(_created(t)), "app": task_app(t, from_inbox), "app_saved": bool(t.get("app")),
+                   "project": t["project"] if isinstance(t.get("project"), str) else None} for t in tasks],
         "notes": [{**n, "rev": _rev(n), "state": note_status(n),
                    "tampered": n.get("status") == "approved" and note_status(n) != "approved"} for n in notes],
         "recipes": [{**r, "rev": _rev(r)} for r in recipes],

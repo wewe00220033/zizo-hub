@@ -15,6 +15,9 @@ The interface is in Arabic (Egyptian). An English interface is wanted: see [CONT
 - **Tasks:** open, in progress, deferred, missed, or done. Press the circle beside a task to change its state. "Done" comes in two kinds: **done and tested**, and **done but not tested**. An agent cannot mark a task as tested without writing what it tried.
 - **Branches:** split a task into steps, each with its own circle: not started, in progress, done. The count and the progress bar follow.
 - **Collection tasks:** set a target such as "20 sites", add items one by one, and the progress bar fills itself.
+- **Projects:** see which project each task belongs to. Projects with open tasks come first, with their counts. The app only points at your folders; it never copies or moves their files.
+- **App and chat:** each task shows the app and the chat that last worked on it. Search by chat name or Session ID, and copy a ready message that lets any agent continue the task.
+- **Quick actions:** pin, rename, copy, move, export or archive a task from the dots button or a right click.
 - **Sections and types:** make your own lists and filter by them. Each task can also hold several links and dated notes.
 - **Quick add:** `Ctrl+K` adds a task or closes one from anywhere in the app.
 - **Date and time:** when a task and each branch started and ended, how long it took, and which agent added it.
@@ -80,7 +83,9 @@ Running from source? Use `python` as the command and the path of `app\hub_mcp.py
 | `add_recipe` | Save steps that worked |
 | `get_review_report`, `list_paths` | Read only |
 
-There is no tool to approve, archive or delete anything.
+There is no tool to approve or delete anything. An agent can archive a task (hide it, never erase it) only with a written reason, and you can bring it back with one click.
+
+**Project, app and chat are filled in by the connector.** The app is the client's name, and the project is the open folder. The Session ID comes from OpenCode with each call, and from Claude Code when it starts the connector. The chat's name is read from the editor's own files on your computer (`opencode.db` for OpenCode, the chat's `.jsonl` file for Claude Code), read only. With other clients the agent can send `project`, `session_id` and `session_title` itself.
 
 ## Your data
 
@@ -95,6 +100,7 @@ Plain JSON files in a folder of their own, by default `ZizoHub` in your user fol
 | `tasks.json`, `memory_notes.json`, `recipes.json`, `paths.json` | What you see in the app |
 | `references.json` | Optional reading list, edited by hand |
 | `changes.ndjson` | Every change, before and after, and which agent made it. Only ever added to |
+| `exports/` | Tasks you exported to a file |
 | `backups/` | The previous version of each file, plus the first one of each day |
 | `inbox.md` | Optional. Another program (a voice bot, a script) can drop tasks here for you to accept |
 
@@ -104,7 +110,7 @@ An inbox line looks like this. The code at the end prevents duplicates; the date
 - [ ] Call the supplier — 2026-01-31 09:00 `V-1a2b3c4d`
 ```
 
-To use another inbox name, put `{"inbox": "my-inbox.md"}` in `settings.json` in the data folder.
+To use another inbox name, put `{"inbox": "my-inbox.md"}` in `settings.json` in the data folder. Add `"inbox_app": "Telegram"` to show which program the tasks came from.
 
 The [examples](examples) folder has made-up data to try.
 
