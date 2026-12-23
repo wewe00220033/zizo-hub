@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.0 - 2026-12-23
+
+- **Ideas.** A new screen for thoughts that are not tasks yet. Add one there or from quick add, turn it into a task with one click, or archive it. The task keeps the idea's notes and section. Agents can only propose an idea (`propose_idea`); turning it into a task is yours.
+- **Due dates, if you want them.** A day on any task, set from the dots button, the details or quick add. "Today" lists what is due today or late, in the tasks screen, in quick add and in the review report. A finished or archived task never shows there.
+- **Next task for agents.** `next_task` returns the open task to work on now: highest priority, then oldest. It skips tasks that are postponed, finished, already in progress, or waiting for something, and it changes nothing.
+- **Waiting for.** A task can say what it waits for. It clears by itself when work starts or the task is finished.
+- `add_task` and `update_task` take `due` and `waiting_for`.
+- Existing data needs no change. Ideas live in `ideas.json`, which is created with the first idea.
+
 ## 1.8.0 - 2026-12-23
 
 - **History of a task.** The details window can show what changed in a task, when, and who did it, newest first. It is read from `changes.ndjson` only when you open it, and it updates while it is open. Nothing new is stored.

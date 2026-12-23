@@ -734,6 +734,103 @@ class Memory(Base):
         self.assertEqual(self.raw("memory_notes.json"), before)
 
 
+class Ideas(Base):
+    def idea(self, n=0):
+        return self.state()["ideas"][n]
+
+    def act(self, name, **body):
+        x = self.idea()
+        self.ok("idea/" + name, {"id": x["id"], "rev": x["rev"], **body})
+        return self.idea()
+
+    def test_an_idea_becomes_one_task_with_one_click(self):
+        self.put("tasks.json", {"tasks": [], "sections": [{"id": "S-01", "name": "مواقع"}]})
+        self.ok("idea/add", {"title": "  موقع   وصفات ", "note": "بالعربي", "section": "S-01"})
+        x = self.idea()
+        self.assertEqual((x["id"], x["state"], x["note"], x["section"], "created_by" in x), ("I-001", "open", "بالعربي", "S-01", False))
+        x = self.act("to_task")
+        t = self.get_json("tasks.json")["tasks"]
+        self.assertEqual((len(t), t[0]["idea_id"], t[0]["section"], t[0]["notes"][0]["text"], t[0]["status"]), (1, "I-001", "S-01", "بالعربي", "open"))
+        self.assertEqual((x["state"], x["task_id"]), ("task", t[0]["id"]))
+        self.fresh(x["converted_at"])
+        for name in ("to_task", "archive", "update"):            # بقت مهمة خلاص
+            self.assertEqual(self.req("POST", "/api/idea/" + name, {"id": x["id"], "rev": x["rev"], "title": "x"})[0], 409, name)
+        self.assertEqual(len(self.get_json("tasks.json")["tasks"]), 1)
+
+    def test_a_stop_between_the_two_files_does_not_make_two_tasks(self):
+        self.ok("idea/add", {"title": "فكرة"})
+        x, real = self.idea(), hub.Store.change
+
+        def stop(store, name, action, fn):
+            if action == "idea_to_task":
+                raise hub.HubError("وقف", 503)
+            return real(store, name, action, fn)
+        with mock.patch.object(hub.Store, "change", stop):
+            self.assertEqual(self.req("POST", "/api/idea/to_task", {"id": x["id"], "rev": x["rev"]})[0], 503)
+        self.assertEqual(self.idea()["state"], "open")
+        self.assertEqual(self.act("to_task")["task_id"], "T-18")
+        self.assertEqual([t["id"] for t in self.get_json("tasks.json")["tasks"]], ["T-01", "T-17", "T-18"])
+
+    def test_edit_archive_restore_and_no_duplicates(self):
+        self.ok("idea/add", {"title": "فكرة أولى", "note": "x"})
+        self.assertEqual(self.req("POST", "/api/idea/add", {"title": "فكره  اولي"})[0], 409)
+        self.assertEqual(self.req("POST", "/api/idea/add", {"title": " "})[0], 400)
+        self.assertEqual(self.req("POST", "/api/idea/add", {"title": "تانية", "section": "S-99"})[0], 400)
+        x = self.act("update", title="فكرة تانية", note="")
+        self.assertEqual((x["title"], "note" in x), ("فكرة تانية", False))
+        self.assertEqual(self.req("POST", "/api/idea/archive", {"id": x["id"], "rev": "قديمة"})[0], 412)
+        self.assertEqual(self.act("archive")["state"], "archived")
+        self.assertEqual(self.req("POST", "/api/idea/to_task", {"id": x["id"], "rev": self.idea()["rev"]})[0], 409)
+        self.assertEqual(self.act("restore")["state"], "open")
+        self.assertEqual([json.loads(line)["action"] for line in self.raw("changes.ndjson").decode().splitlines()], ["idea_add", "idea_update", "idea_archive", "idea_restore"])
+
+    def test_no_file_is_made_until_the_first_idea(self):
+        self.assertEqual(self.state()["ideas"], [])
+        self.assertFalse(os.path.exists(self.file("ideas.json")))
+
+
+class Due(Base):
+    def task(self, id):
+        return next(t for t in self.state()["tasks"] if t["id"] == id)
+
+    def set(self, **body):
+        self.ok("task/update", {"id": "T-17", "rev": self.task("T-17")["rev"], **body})
+        return self.task("T-17")
+
+    def test_due_is_optional_a_day_only_and_can_be_removed(self):
+        before = self.raw("tasks.json")
+        self.assertEqual((self.task("T-17")["due_in"], self.state()["report"]["counts"]["due"]), (None, 0))
+        self.assertEqual(self.raw("tasks.json"), before)                     # المهام القديمة ماتتلمسش
+        for days, left in ((0, 0), (3, -3), (-1, 1)):
+            t = self.set(due=_days_ago(days))
+            self.assertEqual((t["due"], t["due_in"]), (_days_ago(days), left))
+        for bad in ("بكرة", "2026-02-30", "2026-1-5", "20260105", "2026-01-31 10:00", 5, ["2026-01-31"]):
+            self.assertEqual(self.req("POST", "/api/task/update", {"id": "T-17", "rev": t["rev"], "due": bad})[0], 400, bad)
+        self.assertNotIn("due", self.set(due=""))
+
+    def test_today_is_late_and_today_but_never_finished(self):
+        self.put("tasks.json", {"tasks": [
+            {"id": "T-01", "title": "النهارده", "status": "open", "due": _days_ago(0)}, {"id": "T-02", "title": "فاتت ومؤجلة", "status": "deferred", "due": _days_ago(2)},
+            {"id": "T-03", "title": "بكرة", "status": "open", "due": _days_ago(-1)}, {"id": "T-04", "title": "خلصت", "status": "done", "due": _days_ago(2)},
+            {"id": "T-05", "title": "أرشيف", "status": "open", "due": _days_ago(2), "archived_at": _days_ago(1)}, {"id": "T-06", "title": "غلط باليد", "status": "open", "due": "قريب"}]})
+        r = self.state()["report"]
+        self.assertEqual((r["tasks"]["due"], r["counts"]["due"]), (["T-02", "T-01"], 2))
+        self.assertIn("ميعادها النهارده أو فات (2)", r["text"])
+
+    def test_waiting_ends_when_the_work_starts_or_ends(self):
+        for status in ("in_progress", "done"):
+            self.assertEqual(self.set(status="open", waiting_for=" رد   العميل ")["waiting_for"], "رد العميل")
+            self.assertNotIn("waiting_for", self.set(status=status))
+        self.set(status="open", waiting_for="رد")
+        self.assertNotIn("waiting_for", self.set(waiting_for=""))
+
+    def test_new_fields_show_in_history_and_export(self):
+        self.set(due="2026-01-31", waiting_for="رد")
+        self.assertEqual(self.req("POST", "/api/history", {"id": "T-17"})[1]["items"][0]["changes"], ["الميعاد: 2026-01-31", "مستنية: رد"])
+        text = self.req("POST", "/api/export", {"id": "T-17"})[1]["text"]
+        self.assertTrue("- الميعاد: 2026-01-31" in text and "- مستنية: رد" in text)
+
+
 class Recipes(Base):
     def test_life_cycle(self):
         r = self.ok("recipe/add", {"title": "نشر", "category": "", "steps": ["أ", " ", "ب"]})["recipes"][0]

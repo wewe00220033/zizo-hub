@@ -19,7 +19,9 @@ The interface is in Arabic (Egyptian). An English interface is wanted: see [CONT
 - **App and chat:** each task shows the app and the chat that last worked on it. Search by chat name or Session ID, and copy a ready message that lets any agent continue the task.
 - **Quick actions:** pin, rename, copy, move, export or archive a task from the dots button or a right click.
 - **Sections and types:** make your own lists and filter by them. Each task can also hold several links and dated notes.
-- **Quick add:** `Ctrl+K` adds a task or closes one from anywhere in the app.
+- **Quick add:** `Ctrl+K` adds a task or an idea, or closes a task, from anywhere in the app.
+- **Ideas:** a place for thoughts that are not tasks yet. One click turns an idea into a task.
+- **Due dates:** optional. "Today" shows what is due today or late.
 - **Date and time:** when a task and each branch started and ended, how long it took, and which agent added it.
 - **History:** open a task's details to see what changed, when, and who did it.
 - **Live updates:** when an agent adds or changes something, it appears within seconds and lights up briefly.
@@ -27,7 +29,7 @@ The interface is in Arabic (Egyptian). An English interface is wanted: see [CONT
 - **Recipes:** steps that worked once, ready to copy to an agent next time.
 - **Folders:** open a project folder in Explorer or browse its tree. Files are only highlighted, never run.
 - **Review report:** what is open too long, what was missed, what is waiting for you.
-- **MCP connector:** eight tools for agents. It works even when the app window is closed.
+- **MCP connector:** ten tools for agents. It works even when the app window is closed.
 
 No AI inside, no account, no cloud, no telemetry. The app listens on `127.0.0.1` only and makes no outside connections.
 
@@ -79,6 +81,8 @@ Running from source? Use `python` as the command and the path of `app\hub_mcp.py
 | Tool | What it does |
 |---|---|
 | `list_tasks`, `add_task`, `update_task` | Read, add and update tasks, with their branches, notes, links and collected items. A second open task with the same title is refused |
+| `next_task` | The open task to work on now: highest priority, then oldest. Skips what is postponed, in progress or waiting for something |
+| `propose_idea` | Suggest an idea. Only you can turn it into a task |
 | `list_memory` | Approved notes, unless the agent asks for others, which are marked as not approved |
 | `propose_memory` | Suggest a note. It is always saved as pending |
 | `add_recipe` | Save steps that worked |
@@ -98,7 +102,7 @@ Plain JSON files in a folder of their own, by default `ZizoHub` in your user fol
 
 | File | Content |
 |---|---|
-| `tasks.json`, `memory_notes.json`, `recipes.json`, `paths.json` | What you see in the app |
+| `tasks.json`, `ideas.json`, `memory_notes.json`, `recipes.json`, `paths.json` | What you see in the app |
 | `references.json` | Optional reading list, edited by hand |
 | `changes.ndjson` | Every change, before and after, and which agent made it. Only ever added to |
 | `exports/` | Tasks you exported to a file |

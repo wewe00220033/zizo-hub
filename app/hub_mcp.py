@@ -4,6 +4,7 @@
 
 - كل محرر يشغّله بنفسه وقت الحاجة، فيعمل ونافذة Zizo Hub مقفولة. لا بورت ولا إنترنت ولا AI.
 - كل حفظ يمر من دوال hub.py نفسها: القفل والنسخ الاحتياطية وchanges.ndjson (مع اسم الوكيل في «by»).
+- الوكيل يقترح فكرة، وتحويلها لمهمة من التطبيق فقط.
 - لا توجد أداة اعتماد ولا حذف. ما يقترحه الوكيل للذاكرة يدخل معلّقاً، ولا يعتمده إلا صاحب الجهاز من التطبيق.
 - التطبيق ورقم المحادثة واسمها والمشروع يعرفهم الوسيط من المحرر نفسه، فلا يكتبهم الوكيل ولا يخمّنهم.
 - يفهم إصدار MCP الحالي (بيانات في كل طلب) والإصدارات الأقدم (initialize).
@@ -30,6 +31,7 @@ INSTRUCTIONS = (
     "سجّل كل شغل فعلي من غير ما المالك يطلب: ابدأ بـ list_tasks، ولو المهمة مش موجودة ضيفها بـ add_task ومعاها فروعها في steps، "
     "وأول ما تبدأ خلّي status=in_progress (بيسجّل ساعة البداية). مع كل فرع: start_steps للي هتبدأه وdone_steps للي خلص، وينفع الاتنين في نداء واحد. "
     "وحدّث الحالة أول ما تخلص أو تتأجل. الأسئلة السريعة لا تُسجَّل. "
+    "لو المالك سأل «أعمل إيه دلوقتي؟» استخدم next_task. والحاجة اللي لسه مش مهمة اقترحها بـ propose_idea، والمالك وحده يحوّلها لمهمة. "
     "لو المالك طلب تسجيل مهمة وكلامه عام، لخّص فهمك وفروعها واستنى موافقته قبل التسجيل. "
     "المشروع والتطبيق ورقم المحادثة بيتسجلوا لوحدهم. ابعت project بس لو المهمة لمشروع غير الفولدر المفتوح. "
     "المهمة الخالصة نوعان: «متجرّبة» و«ما اتجرّبتش». عند القفل اكتب ما تم في evidence، ولا ترسل tested=true إلا لو جرّبتها فعلاً.")
@@ -121,7 +123,7 @@ def _task(t, doc, known, full=True):
            "tested": {"tested": True, "untested": False, "done": "unknown"}.get(state), "priority": t.get("priority"),
            **{field: next((x.get("name") for x in hub.user_list(doc, key) if x.get("id") == t.get(field)), None) for field, key in hub.TASK_LISTS.items()},
            "project": projects.get(t.get("project"), t.get("project")), "app": hub.task_app(t, inbox), **({k: t.get(k) for k in hub.CHAT} if full else {}),
-           "pinned": t.get("pinned"), "archived_at": t.get("archived_at"),
+           **{k: t.get(k) for k in ("due", "waiting_for", "idea_id")}, "pinned": t.get("pinned"), "archived_at": t.get("archived_at"),
            "steps": [{"id": x.get("id"), "text": x.get("text"), "done": bool(x.get("done_at")), **({"in_progress": True} if x.get("started_at") and not x.get("done_at") else {})} for x in items["steps"]] if full or t.get("status") != "done" else None,
            "created": hub._created(t), "created_by": t.get("created_by"), "started_at": t.get("started_at"), "done_at": t.get("done_at"), "progress": progress,
            "links": [{k: x[k] for k in ("url", "label") if x.get(k)} for x in items["links"]],
@@ -141,12 +143,31 @@ def list_tasks(store, by, status=None, query=None, section=None, project=None, a
     tasks = [t for t in every
              if ("doing" if status == hub.DOING else status) in (None, "all", "archived", t.get("status"), hub.task_state(t)) and id in (None, t.get("id")) and all(t.get(k) == v for k, v in want.items())
              and (id or bool(t.get("archived_at")) == (status == "archived")) and (not app or hub.task_app(t, inbox) == hub.app_name(app))
-             and _hit(query, t.get("id"), t.get("title"), t.get("evidence"), projects.get(t.get("project"), t.get("project")), hub.task_app(t, inbox), *(t.get(k) for k in hub.CHAT),
+             and _hit(query, t.get("id"), t.get("title"), t.get("evidence"), projects.get(t.get("project"), t.get("project")), hub.task_app(t, inbox), t.get("waiting_for"), *(t.get(k) for k in hub.CHAT),
                       *(x.get("text") for k in ("steps", "notes") for x in hub.task_items(t, k)))]
     if id and not tasks:
         raise hub.HubError(f"مفيش مهمة رقمها {id}", 404)
     names = {} if id else {**({"projects": list(projects.values())} if projects else {}), **{k: v for k in hub.LISTS if (v := list(_names(doc, k).values()))}}
     return {"tasks": [_task(t, doc, (projects, inbox), full=bool(id)) for t in tasks], **names}
+
+
+def next_task(store, by, project=None):
+    doc = store._read("tasks.json")[0]
+    every, known = hub._items(doc, "tasks", "tasks.json"), _known(store, doc)
+    want = hub.find_project(store._read("paths.json")[0], every, project) if project else None
+    ready, doing, waiting = hub.next_tasks([t for t in every if not project or t.get("project") == want])
+    out = {"task": _task(ready[0], doc, known) if ready else None, "ready": len(ready)}
+    if doing:
+        out["in_progress"] = [t.get("id") for t in doing]
+    if waiting:
+        out["waiting"] = [{"id": t.get("id"), "waiting_for": t["waiting_for"]} for t in waiting]
+    out["next"] = "قبل ما تبدأ: update_task بـ status=in_progress. اللي في in_progress حد شغال عليها، فماتبدأهاش من غير ما المالك يطلب" if ready else "مفيش مهمة مفتوحة تتبدأ دلوقتي. ماتبدأش مؤجلة أو مستنية من غير ما المالك يطلب"
+    return out
+
+
+def propose_idea(store, by, title, note=None):
+    x = hub.idea_add(store, {"title": title, "note": note})
+    return {"proposed": {k: x[k] for k in ("id", "title", "note") if k in x}, "next": "اتسجلت كفكرة. المالك وحده يحوّلها لمهمة من تبويب «الأفكار»."}
 
 
 def _lists_by_name(doc, body):
@@ -277,6 +298,8 @@ _EXTRA = {"section": _SECTION, "type": _TYPE,
           "app": _s("بيتسجل لوحده. ابعته بس لو الشغل في برنامج تاني: " + "، ".join(hub.APPS)),
           "session_id": _s("Session ID. OpenCode وClaude Code بيتسجل منهم لوحده. غيرهم ابعته لو تعرفه، وماتخمّنوش"),
           "session_title": _s("اسم المحادثة لو تعرفه"),
+          "due": _s("الميعاد كيوم: 2026-01-31. ابعته بس لو المالك حدد ميعاد"),
+          "waiting_for": _s("المهمة واقفة ومستنية إيه، مثل: رد العميل. next_task بتتخطاها، وبيتشال لوحده لما تبقى in_progress أو done"),
           "pinned": {"type": "boolean", "description": "تثبيت فوق القايمة. بطلب المالك بس"}}
 _CATS = "الفئة: " + "، ".join(f"{k}={v}" for k, v in hub.CATEGORIES.items())
 # الاسم: (الدالة، الوصف، المعاملات، المطلوب منها، قراءة فقط؟)
@@ -294,6 +317,10 @@ TOOLS = {
                      "done_steps": _many("أرقام الفروع اللي خلصت، مثل B-1", {"type": "string"}, 60), "reopen_steps": _many("أرقام فروع ترجع مفتوحة", {"type": "string"}, 60),
                      "archived": {"type": "boolean", "description": "true يخفي مهمة مكررة أو اتسجلت بالغلط، ولازم معاها note بالسبب. false يرجّعها. مفيش حذف"},
                      "title": _s("النص الجديد"), "evidence": _s("الدليل: عملت إيه وجرّبته إزاي. يُضاف تحت الدليل القديم"), **_EXTRA}, ("id",), False),
+    "next_task": (next_task, "المهمة اللي عليها الدور: مفتوحة، والأعلى أولوية، وبعدها الأقدم. بتتخطى المؤجلة والمقفولة والشغالة واللي مستنية حاجة. قراية بس، ومابتبدأهاش.",
+                  {"project": _s("مشروع واحد: اسمه أو مجلده. من غيره بتدوّر في كل المشاريع")}, (), True),
+    "propose_idea": (propose_idea, "يسجّل فكرة لسه مابقتش مهمة. المالك وحده يحوّلها لمهمة من التطبيق.",
+                     {"title": _s("الفكرة في جملة"), "note": _s("تفاصيل أو سبب")}, ("title",), False),
     "list_memory": (list_memory, "يعيد قواعد المالك وقراراته المعتمدة. المعلّق والمؤرشف يظهران فقط لو طلبتهما في status، وهما غير معتمدين.",
                     {"status": _s("الافتراضي approved", ("approved", "pending", "archived", "all")), "category": _s(_CATS, hub.CATEGORIES)}, (), True),
     "propose_memory": (propose_memory, "يقترح قاعدة أو قراراً أو درساً لذاكرة المالك. يدخل معلّقاً دائماً، والمالك وحده يعتمده من التطبيق.",

@@ -70,6 +70,58 @@ class McpBase(Base):
         return json.loads(text) if text[0] == "{" else text
 
 
+class NextAndIdeas(McpBase):
+    def tasks(self, *rows):
+        self.put("tasks.json", {"tasks": [{"id": f"T-{n:02d}", "title": f"مهمة {n}", "status": "open", "priority": "medium", "created_at": "2026-01-10 10:00", **row} for n, row in enumerate(rows, 1)]})
+
+    def test_highest_priority_then_oldest(self):
+        self.tasks({}, {"priority": "high", "created_at": "2026-01-12 09:00"}, {"priority": "high", "created_at": "2026-01-11 09:00"}, {"priority": "low", "created_at": "2025-01-01"}, {"created_at": "2026-01-09"})
+        c, order = self.client(), []
+        while (got := self.good(c, "next_task"))["task"]:
+            order.append(got["task"]["id"])
+            self.good(c, "update_task", id=order[-1], status="done")
+        self.assertEqual(order, ["T-03", "T-02", "T-05", "T-01", "T-04"])
+        self.assertEqual(got["ready"], 0)
+
+    def test_skips_what_cannot_start_now_and_changes_nothing(self):
+        high = {"priority": "high"}
+        self.tasks({**high, "status": "deferred"}, {**high, "status": "done"}, {**high, "status": "missed"}, {**high, "archived_at": "2026-01-11"}, {**high, "started_at": "2026-01-11 10:00"},
+                   {**high, "waiting_for": "رد العميل"}, {"priority": "low"})
+        before, c = self.raw("tasks.json"), self.client()
+        got = self.good(c, "next_task")
+        self.assertEqual((got["task"]["id"], got["ready"], got["in_progress"], got["waiting"]), ("T-07", 1, ["T-05"], [{"id": "T-06", "waiting_for": "رد العميل"}]))
+        self.assertEqual(self.raw("tasks.json"), before)
+        self.good(c, "update_task", id="T-06", status="in_progress")         # بدأت، فمابقتش مستنية
+        self.assertNotIn("waiting", self.good(c, "next_task"))
+
+    def test_one_project_only(self):
+        self.tasks({"priority": "high"}, {"project": "x"})
+        c = self.client()
+        self.assertEqual(self.good(c, "next_task", project="x")["task"]["id"], "T-02")
+        self.assertIsNone(self.good(c, "next_task", project="مشروع مالوش مهام")["task"])
+
+    def test_due_and_waiting_through_the_connector(self):
+        c = self.client()
+        t = self.good(c, "add_task", title="بميعاد", due="2026-02-01", waiting_for="المقاس")["added"]
+        self.assertEqual((t["due"], t["waiting_for"]), ("2026-02-01", "المقاس"))
+        self.assertTrue(c.tool("update_task", id=t["id"], due="بكرة")[0])
+
+    def test_an_agent_can_only_propose_an_idea(self):
+        c = self.client(name="claude-code")
+        got = self.good(c, "propose_idea", title="فكرة وكيل", note="السبب")
+        self.assertEqual(got["proposed"], {"id": "I-001", "title": "فكرة وكيل", "note": "السبب"})
+        x = self.get_json("ideas.json")["ideas"][0]
+        self.assertEqual((x["created_by"], hub.idea_state(x)), ("claude-code", "open"))
+        self.assertTrue(c.tool("propose_idea", title="فكرة وكيل")[0])        # مكررة
+        for extra in ({"task_id": "T-01"}, {"to_task": True}, {"section": "S-01"}, {"status": "task"}):
+            self.assertTrue(c.tool("propose_idea", title="غيرها", **extra)[0], extra)
+        self.assertTrue(c.tool("add_task", title="بالعافية", idea_id="I-001")[0])
+        with open(hub_mcp.__file__, encoding="utf-8") as f:
+            self.assertNotIn("idea_to_task", f.read())
+        self.assertEqual(self.get_json("ideas.json")["ideas"], [x])
+        self.assertEqual(len(self.get_json("tasks.json")["tasks"]), 2)
+
+
 class Protocol(McpBase):
     def test_old_handshake(self):
         c = self.client()
@@ -77,7 +129,7 @@ class Protocol(McpBase):
         self.assertEqual(c.hello["result"]["capabilities"], {"tools": {}})
         self.assertEqual(c.rpc("ping")["result"], {})
         tools = c.rpc("tools/list")["result"]["tools"]
-        self.assertEqual([t["name"] for t in tools], ["list_tasks", "add_task", "update_task", "list_memory", "propose_memory",
+        self.assertEqual([t["name"] for t in tools], ["list_tasks", "add_task", "update_task", "next_task", "propose_idea", "list_memory", "propose_memory",
                                                       "add_recipe", "get_review_report", "list_paths"])
         for t in tools:
             self.assertFalse(t["inputSchema"]["additionalProperties"])
@@ -93,7 +145,7 @@ class Protocol(McpBase):
         found = c.rpc("server/discover", {"_meta": META})["result"]
         self.assertEqual((found["resultType"], found["supportedVersions"][0]), ("complete", "2026-07-28"))
         listed = c.rpc("tools/list", {"_meta": META})["result"]
-        self.assertEqual((len(listed["tools"]), listed["cacheScope"], listed["resultType"]), (8, "public", "complete"))
+        self.assertEqual((len(listed["tools"]), listed["cacheScope"], listed["resultType"]), (10, "public", "complete"))
         r = c.rpc("tools/call", {"name": "propose_memory", "arguments": {"category": "lessons", "text": "درس"}, "_meta": META})["result"]
         self.assertFalse(r["isError"])
         self.assertEqual(self.get_json("memory_notes.json")["notes"][0]["proposed_by"], "NewAgent")

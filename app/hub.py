@@ -32,7 +32,7 @@ from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import PureWindowsPath
 
-VERSION = "1.8.0"
+VERSION = "1.9.0"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 PROGRAM_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else APP_DIR
 APP_ID = "zizo-hub"
@@ -45,12 +45,13 @@ SYNC_FULL_S = 30               # حتى لو الملفات ثابتة: مسار
 
 LOCK_FILE, LOG_FILE = ".hub.lock", "hub.log"
 INBOX_FILE = "inbox.md"         # يتغيّر من settings.json في مجلد البيانات: {"inbox": "اسم.md"}
-WRITABLE = ("tasks.json", "memory_notes.json", "recipes.json", "paths.json", "resume_state.json")
+WRITABLE = ("tasks.json", "memory_notes.json", "recipes.json", "paths.json", "resume_state.json", "ideas.json")
 EMPTY = {                       # ملفات اختيارية. tasks.json ليس منها: غيابه خطأ، لا قائمة فاضية
     "memory_notes.json": {"schema_version": 1, "notes": []},
     "recipes.json": {"schema_version": 1, "recipes": []},
     "paths.json": {"schema_version": 1, "projects": [], "tools_and_skills": [], "providers": []},
     "references.json": {"schema_version": 1, "references": []},
+    "ideas.json": {"schema_version": 1, "ideas": []},
     "settings.json": {},
 }
 
@@ -79,6 +80,7 @@ TREE_SKIP = {".git", "__pycache__", "node_modules", ".venv"}
 _INBOX_ID = re.compile(r"\b[A-Z]{1,8}-[0-9a-f]{8}\b")
 _INBOX_LINE = re.compile(r"^\s*- \[([ xX])\]\s+(.*?)(?:\s+—\s+(\d{4}-\d{2}-\d{2} \d{2}:\d{2}))?\s+`([A-Z]{1,8}-[0-9a-f]{8})`\s*$")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?")      # قبل 1.4 كان اليوم فقط، ويظل يُقرأ كما هو
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _LOCAL_PATH = re.compile(r"[A-Za-z]:[\\/]")          # لا مسارات نسبية ولا شبكة
 _WEB_LINK = re.compile(r"https?://[^\s/?#]\S*", re.I)
 _LINK_SECRET = re.compile(r"https?://[^\s/?#]*@", re.I)  # https://user:token@site
@@ -134,6 +136,18 @@ def _number(value, label, top):
     if type(value) is not int or not 1 <= value <= top:
         raise HubError(f"{label}: اكتب رقم صحيح من 1 لـ {top}")
     return value
+
+
+def _due(value):
+    """يوم بس، من غير ساعة. الفاضي يشيل الميعاد."""
+    if value in (None, ""):
+        return None
+    try:
+        if not _DAY.fullmatch(value):
+            raise ValueError
+        return date.fromisoformat(value).isoformat()
+    except (TypeError, ValueError):
+        raise HubError("الميعاد: اكتبه كده 2026-01-31") from None
 
 
 def _choice(value, allowed, label):
@@ -384,6 +398,8 @@ def _set_status(task, status):
         task.pop("started_at", None)     # رجعت «لسه مابدأتش»، أو بداية جديدة بعد قفل
     if doing:
         task.setdefault("started_at", _now())
+    if doing or status == "done":
+        task.pop("waiting_for", None)    # اشتغلنا عليها أو خلصت، فمابقتش مستنية حاجة
 
 
 def task_state(task):
@@ -393,6 +409,28 @@ def task_state(task):
     if task.get("status") != "done":
         return task.get("status")
     return "tested" if task.get("tested") is True else "untested" if task.get("tested") is False else "done"
+
+
+def due_days(task):
+    """فاضل كام يوم على الميعاد: صفر النهارده، وسالب يعني فات. None لو مالهاش ميعاد، أو خلصت، أو مكتوب غلط باليد."""
+    if task.get("status") == "done" or task.get("archived_at") or not task.get("due"):
+        return None
+    past = _days_since(task["due"])
+    return None if past is None else -past
+
+
+def next_tasks(tasks):
+    """المهام اللي ينفع تتبدأ دلوقتي بالترتيب: الأعلى أولوية، وبعدها الأقدم. الشغالة واللي مستنية حاجة بيرجعوا لوحدهم."""
+    rank, live = list(PRIORITY), [t for t in tasks if t.get("status") == "open" and not t.get("archived_at")]
+
+    def order(t):
+        since = _DATE.search(str(t.get("created_at") or t.get("ref_id") or ""))
+        number = re.search(r"\d+", str(t.get("id")))
+        return rank.index(t["priority"]) if t.get("priority") in rank else len(rank), since.group(0) if since else "", int(number.group(0)) if number else 0
+    live.sort(key=order)
+    doing = [t for t in live if task_state(t) == "doing"]
+    waiting = [t for t in live if t not in doing and t.get("waiting_for")]
+    return [t for t in live if t not in doing and t not in waiting], doing, waiting
 
 
 def task_items(task, key, live=True):
@@ -576,6 +614,10 @@ def _task_fields(store, doc, task, body):
             if value and (not found or (found.get("archived_at") and task.get(field) != value)):
                 raise HubError("القسم أو النوع ده مش موجود في القايمة")
             new[field] = value
+    if "due" in body:
+        new["due"] = _due(body["due"])
+    if "waiting_for" in body:
+        new["waiting_for"] = " ".join(_text(body["waiting_for"], "مستنية إيه", 300, required=False).split()) or None
     if "target_count" in body:
         new["target_count"] = _number(body["target_count"], "الهدف", MAX_ITEMS)
     for field, value in new.items():
@@ -599,22 +641,28 @@ STEP_MARKS = {"done_steps": "done", "reopen_steps": "open", "start_steps": "star
 ITEM_KEYS = {*("add_" + k for k in TASK_ITEMS), *STEP_MARKS, "remove_item", "restore_item"}
 
 
-def task_add(store, body):
+def task_add(store, body, idea=None):
     title = _text(body.get("title"), "المهمة", 500)
     priority = _choice(body.get("priority", "medium"), PRIORITY, "الأولوية")
     doing = _choice(body.get("status", "open"), ("open", DOING), "الحالة") == DOING
 
     def fn(doc):
         tasks = _items(doc, "tasks", "tasks.json")
+        if idea and (same := next((t for t in tasks if t.get("idea_id") == idea), None)):
+            made.append(same["id"])          # ضغطتين ورا بعض، أو البرنامج وقف بين الملفين: نفس المهمة، مش واحدة تانية
+            return []
         task = {"id": _next_id(tasks, "T", 2), "title": title, "status": "open", "priority": priority, "evidence": "", "created_at": _now(),
                 **({"started_at": _now()} if doing else {}), **({"created_by": store.by} if store.by else {"app": APPS[-1]})}
+        if idea:
+            task["idea_id"] = idea
         _task_fields(store, doc, task, body)
         tasks.append(task)
         doc["updated_at"] = _now()
         return [(task["id"], None, _copy(task))]
+    made = []
     diff = store.change("tasks.json", "task_add", fn)
     _sync_counts(store)
-    return diff[0][2]
+    return diff[0][2] if diff else {"id": made[-1]}
 
 
 def task_update(store, body):
@@ -896,6 +944,87 @@ def memory_markdown(notes):
 
 
 # ======================================================================
+# الأفكار: حاجات لسه مابقتش مهام. الوكيل يقترح بس، والتحويل لمهمة من التطبيق
+# ======================================================================
+def idea_state(x):
+    return "task" if x.get("task_id") else "archived" if x.get("archived_at") else "open"
+
+
+def _idea_fields(store, body):
+    section = body.get("section") or None
+    if section and not any(s.get("id") == section for s in user_list(store._read("tasks.json")[0], "sections")):
+        raise HubError("القسم ده مش موجود في القايمة")
+    return {"title": _text(body.get("title"), "الفكرة", 500), "note": _text(body.get("note"), "التفاصيل", 4000, required=False), "section": section}
+
+
+def _live_idea(items, body):
+    x = _pick(items, body)
+    if idea_state(x) != "open":
+        raise HubError(f"الفكرة دي بقت مهمة {x['task_id']}" if x.get("task_id") else "الفكرة في الأرشيف. رجّعها الأول", 409)
+    return x
+
+
+def idea_add(store, body):
+    fields = _idea_fields(store, body)
+
+    def fn(doc):
+        items = _items(doc, "ideas", "ideas.json")
+        same = next((x for x in items if idea_state(x) == "open" and norm(x.get("title")).split() == norm(fields["title"]).split()), None)
+        if same:
+            raise HubError(f"الفكرة دي موجودة قبل كده برقم {same.get('id')}", 409)
+        items.append({"id": _next_id(items, "I", 3), **{k: v for k, v in fields.items() if v}, "created_at": _now(), **({"created_by": store.by} if store.by else {})})
+        return [(items[-1]["id"], None, _copy(items[-1]))]
+    return store.change("ideas.json", "idea_add", fn)[0][2]
+
+
+def idea_update(store, body):
+    fields = _idea_fields(store, body)
+
+    def fn(doc):
+        x = _live_idea(_items(doc, "ideas", "ideas.json"), body)
+        before = _copy(x)
+        for key, value in fields.items():
+            if value:
+                x[key] = value
+            else:
+                x.pop(key, None)
+        return [(x["id"], before, _copy(x))] if x != before else []
+    store.change("ideas.json", "idea_update", fn)
+
+
+def _idea_archive(archived):
+    def run(store, body):
+        def fn(doc):
+            items = _items(doc, "ideas", "ideas.json")
+            x = _live_idea(items, body) if archived else _pick(items, body)
+            if bool(x.get("archived_at")) == archived:
+                return []
+            before = _copy(x)
+            if archived:
+                x["archived_at"] = _now()
+            else:
+                x.pop("archived_at")
+            return [(x["id"], before, _copy(x))]
+        store.change("ideas.json", "idea_archive" if archived else "idea_restore", fn)
+    return run
+
+
+def idea_to_task(store, body):
+    """المهمة تتعمل الأول، وبعدها الفكرة تشاور عليها. لو وقفنا في النص، الضغطة الجاية تكمّل على نفس المهمة."""
+    x = _live_idea(_items(store._read("ideas.json")[0], "ideas", "ideas.json"), body)
+    sections = {s.get("id") for s in user_list(store._read("tasks.json")[0], "sections") if not s.get("archived_at")}
+    task = task_add(store, {"title": x["title"], **({"add_notes": [x["note"]]} if x.get("note") else {}),
+                            **({"section": x["section"]} if x.get("section") in sections else {})}, idea=x["id"])
+
+    def fn(doc):
+        it = _pick(_items(doc, "ideas", "ideas.json"), {"id": x["id"]}, check=False)
+        before = _copy(it)
+        it.update(task_id=task["id"], converted_at=_now())
+        return [(it["id"], before, _copy(it))]
+    store.change("ideas.json", "idea_to_task", fn)
+
+
+# ======================================================================
 # الوصفات
 # ======================================================================
 def _recipe_fields(body):
@@ -984,6 +1113,8 @@ ACTIONS = {
     "recipe/verify": _recipe_change("recipe_verify", lambda r, b: r.update(last_verified=_now())),
     "recipe/archive": _recipe_change("recipe_archive", lambda r, b: r.update(archived_at=_now())),
     "recipe/restore": _recipe_change("recipe_restore", lambda r, b: r.update(archived_at=None)),
+    "idea/add": idea_add, "idea/update": idea_update, "idea/to_task": idea_to_task,
+    "idea/archive": _idea_archive(True), "idea/restore": _idea_archive(False),
     "path/add": path_add, "path/archive": _path_archive(True), "path/restore": _path_archive(False),
 }
 
@@ -1075,7 +1206,7 @@ def task_markdown(store, task, doc):
     lists = {field: next((x.get("name") for x in user_list(doc, key) if x.get("id") == task.get(field)), None) for field, key in TASK_LISTS.items()}
     rows = [("الحالة", TASK_STATE.get(task_state(task))), ("الأولوية", PRIORITY.get(task.get("priority"))), ("المشروع", names.get(task.get("project"))),
             ("القسم", lists["section"]), ("النوع", lists["type"]), ("التطبيق", task_app(task, inbox_app(store))), ("المحادثة", task.get("session_title")), ("Session ID", task.get("session_id")),
-            ("اتسجلت", _created(task)), ("البداية", task.get("started_at")), ("النهاية", task.get("done_at"))]
+            ("الميعاد", task.get("due")), ("مستنية", task.get("waiting_for")), ("من الفكرة", task.get("idea_id")), ("اتسجلت", _created(task)), ("البداية", task.get("started_at")), ("النهاية", task.get("done_at"))]
     out = [f"# {task.get('id')} · {task.get('title')}", "", *(f"- {k}: {v}" for k, v in rows if v)]
     line = {"steps": lambda x: f"- [{'x' if x.get('done_at') else ' '}] {x.get('id')} {x.get('text')}", "entries": lambda x: f"- {x.get('text') or '(واحد)'}",
             "links": lambda x: f"- {x.get('label') or 'رابط'}: {x.get('url')}", "notes": lambda x: f"- {x.get('at') or ''}{' · ' + x['by'] if x.get('by') else ''}: {x.get('text')}"}
@@ -1128,7 +1259,7 @@ def _task_diff(before, after, names):
     field("الأولوية", *(PRIORITY.get(t.get("priority"), t.get("priority")) for t in (before or after, after)))
     for key, label in {"project": "المشروع", "section": "القسم", "type": "النوع"}.items():
         field(label, *(names.get(t.get(key), t.get(key)) for t in (before, after)))
-    for key, label in {"app": "التطبيق", "session_title": "المحادثة", "target_count": "الهدف"}.items():
+    for key, label in {"app": "التطبيق", "session_title": "المحادثة", "target_count": "الهدف", "due": "الميعاد", "waiting_for": "مستنية", "idea_id": "من الفكرة"}.items():
         field(label, before.get(key), after.get(key))
     for key, on, off in (("pinned", "اتثبتت فوق", "التثبيت اتشال"), ("archived_at", "راحت الأرشيف", "رجعت من الأرشيف")):
         if bool(before.get(key)) != bool(after.get(key)):
@@ -1192,10 +1323,11 @@ def build_report(tasks, notes, inbox):
     stale = [t for t in by["open"] if (_days_since(_created(t)) or 0) > STALE_DAYS]
     recent = [t for t in by["done"] if t.get("done_at") and _days_since(t["done_at"]) is not None and _days_since(t["done_at"]) < RECENT_DAYS]
     pending = [n for n in notes if note_status(n) == "pending"]
+    due = sorted((t for t in tasks if (d := due_days(t)) is not None and d <= 0), key=lambda t: t["due"])
     kind = {k: [t for t in tasks if task_state(t) == k] for k in ("doing", "tested", "untested", "done")}
     counts = {"total": len(tasks), **{s: len(v) for s, v in by.items()}, "doing": len(kind["doing"]),
               "tested": len(kind["tested"]), "untested": len(kind["untested"]), "unmarked": len(kind["done"]), "stale": len(stale), "recent_done": len(recent),
-              "pending_notes": len(pending), "inbox": len(inbox), "archived": archived}
+              "pending_notes": len(pending), "inbox": len(inbox), "archived": archived, "due": len(due)}
 
     def rows(title, items, line):
         return [f"## {title} ({len(items)})"] + ([line(x) for x in items] or ["- مفيش"]) + [""]
@@ -1205,6 +1337,7 @@ def build_report(tasks, notes, inbox):
         return f"- {t.get('id')} · {t.get('title')}" + (f" ({p['done']} من {p['target']}، {p['percent']}%)" if p else "")
     text = [f"# تقرير المراجعة — {_now()}",
             f"مفتوح {counts['open']} (شغال دلوقتي {counts['doing']}) · خالص {counts['done']} (متجرّب {counts['tested']}، ما اتجرّبش {counts['untested']}، مش متحدد {counts['unmarked']}) · مؤجل {counts['deferred']} · منسي {counts['missed']} · الإجمالي {counts['total']}", ""]
+    text += rows("ميعادها النهارده أو فات", due, lambda t: f"{one(t)} — {t['due']}") if due else []
     text += rows(f"مفتوح من أكتر من {STALE_DAYS} أيام", stale, lambda t: f"{one(t)} (من {_days_since(_created(t))} يوم)")
     text += rows("خالص وما اتجرّبش", kind["untested"], one)
     text += rows("شغال دلوقتي", kind["doing"], one)
@@ -1214,7 +1347,7 @@ def build_report(tasks, notes, inbox):
     text += rows(f"خلص آخر {RECENT_DAYS} أيام", recent, lambda t: f"{one(t)} — {TASK_STATE[task_state(t)]}")
     text += rows("ذاكرة مستنية اعتمادك", pending, lambda n: f"- {n.get('id')} · {str(n.get('text')).splitlines()[0][:160] if n.get('text') else ''}")
     text += rows("مهام وصلت ولسه ماتضمتش", inbox, lambda v: f"- {v['id']} · {v['text']}")
-    ids = {"stale": stale, "doing": kind["doing"], "open": by["open"], "missed": by["missed"], "deferred": by["deferred"], "recent_done": recent, "untested": kind["untested"]}
+    ids = {"due": due, "stale": stale, "doing": kind["doing"], "open": by["open"], "missed": by["missed"], "deferred": by["deferred"], "recent_done": recent, "untested": kind["untested"]}
     return {"counts": counts, "tasks": {k: [t.get("id") for t in v] for k, v in ids.items()},
             "pending_notes": [n.get("id") for n in pending], "text": "\n".join(text).strip() + "\n"}
 
@@ -1233,6 +1366,7 @@ def build_state(store):
         tasks_doc, tasks = load("tasks.json", "tasks")
         _, notes = load("memory_notes.json", "notes")
         _, recipes = load("recipes.json", "recipes")
+        _, ideas = load("ideas.json", "ideas")
         paths, _ = load("paths.json")
         refs, _ = load("references.json")
         try:
@@ -1256,12 +1390,13 @@ def build_state(store):
         "app": VERSION, "today": _today(), "root": store.root.replace("\\", "/"), "errors": errors, "inbox": inbox,
         "labels": {"status": TASK_STATUS, "state": TASK_STATE, "priority": PRIORITY, "category": CATEGORIES, "source": SOURCES},
         "trusted": TRUSTED, "stale_days": STALE_DAYS, "recent_days": RECENT_DAYS, **lists, "projects": project_list(paths, tasks), "apps": APPS,
-        "tasks": [{**t, **{k: task_items(t, k, live=False) for k in TASK_ITEMS}, "rev": _rev(t), "state": task_state(t), "progress": task_progress(t),
+        "tasks": [{**t, **{k: task_items(t, k, live=False) for k in TASK_ITEMS}, "rev": _rev(t), "state": task_state(t), "progress": task_progress(t), "due_in": due_days(t),
                    "created": _created(t), "age": _days_since(_created(t)), "app": task_app(t, from_inbox), "app_saved": bool(t.get("app")),
                    "project": t["project"] if isinstance(t.get("project"), str) else None} for t in tasks],
         "notes": [{**n, "rev": _rev(n), "state": note_status(n),
                    "tampered": n.get("status") == "approved" and note_status(n) != "approved"} for n in notes],
         "recipes": [{**r, "rev": _rev(r)} for r in recipes],
+        "ideas": [{**x, "rev": _rev(x), "state": idea_state(x)} for x in ideas],
         "paths": paths, "references": refs.get("references") or [], "verdict_labels": refs.get("verdict_labels") or {},
         "report": build_report(tasks, notes, inbox), "memory_markdown": memory_markdown(notes),
     }
