@@ -21,6 +21,7 @@ The interface is in Arabic (Egyptian). An English interface is wanted: see [CONT
 - **Sections and types:** make your own lists and filter by them. Each task can also hold several links and dated notes.
 - **Quick add:** `Ctrl+K` adds a task or closes one from anywhere in the app.
 - **Date and time:** when a task and each branch started and ended, how long it took, and which agent added it.
+- **History:** open a task's details to see what changed, when, and who did it.
 - **Live updates:** when an agent adds or changes something, it appears within seconds and lights up briefly.
 - **Memory and decisions:** facts and rules you want agents to follow. Everything an agent proposes waits for your approval, and only approved notes are given to agents by default.
 - **Recipes:** steps that worked once, ready to copy to an agent next time.

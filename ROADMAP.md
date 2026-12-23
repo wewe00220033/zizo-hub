@@ -22,7 +22,6 @@ These are plans, not promises. Each one has an issue where you can comment, prop
 - **English interface.** See [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Due dates** for tasks, with a "today" list in quick add.
 - **Next task for agents.** One tool that returns the open task to work on now: highest priority, then oldest, skipping blocked ones.
-- **History of a task.** What changed, when, and who did it. The data is already in `changes.ndjson`; it needs a place in the details window.
 - **Mini window.** A small one that stays on top, with today's open tasks and quick add.
 
 ## Where some ideas came from
@@ -59,7 +58,6 @@ A database server, a web service, user accounts, cloud storage, or AI running in
 - **واجهة إنجليزية.** التفاصيل في [CONTRIBUTING.md](CONTRIBUTING.md).
 - **مواعيد للمهام**، مع قايمة «النهارده» في الإضافة السريعة.
 - **المهمة الجاية للوكلاء.** أداة واحدة ترجّع المهمة اللي عليها الدور: الأعلى أولوية وبعدها الأقدم، من غير الواقفة على غيرها.
-- **تاريخ المهمة.** إيه اتغير وإمتى ومين عمله. البيانات موجودة في `changes.ndjson`، وناقصها مكان في شاشة التفاصيل.
 - **نافذة صغيرة** تفضل ظاهرة فوق البرامج، فيها مهام النهارده والإضافة السريعة.
 
 ## أفكار جت منين

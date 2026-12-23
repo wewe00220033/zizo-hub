@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.8.0 - 2026-12-23
 
 - **History of a task.** The details window can show what changed in a task, when, and who did it, newest first. It is read from `changes.ndjson` only when you open it, and it updates while it is open. Nothing new is stored.
 
