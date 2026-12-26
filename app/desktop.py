@@ -90,7 +90,8 @@ def show(url):
             window.native.webview.CoreWebView2.Settings.AreDefaultContextMenusEnabled = True
         window.native.Invoke(Action(on))
     webview.settings["ALLOW_FILE_URLS"] = False
-    window = webview.create_window(TITLE, url, width=1180, height=820, min_size=(420, 560), background_color="#0e1014", text_select=True, zoomable=True)
+    # يفتح مالي الشاشة. width وheight هما المقاس اللي يرجعله لو المستخدم صغّره
+    window = webview.create_window(TITLE, url, width=1180, height=820, maximized=True, min_size=(420, 560), background_color="#0e1014", text_select=True, zoomable=True)
     window.events.loaded += allow_right_click
     window.expose(paint_bar)             # الصفحة تناديها عند الفتح، وعند التبديل بين الفاتح والغامق
     webview.start(gui="edgechromium", private_mode=False, icon=os.path.join(hub.APP_DIR, "hub.ico"),

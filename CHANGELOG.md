@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.1 - 2026-12-26
+
+- The window opens maximized.
+
 ## 1.11.0 - 2026-12-26
 
 - **Copy a task's context.** One click on any task, or in its details, copies a short card to paste into any agent: number, title, state, project and its folder, app, chat and Session ID, links, finished and remaining branches, the last note and the last evidence, and how to read the rest with `list_tasks`. Anything that looks like a key, a token or a password is masked. The card replaces the "continue this task" message in the Copy menu.

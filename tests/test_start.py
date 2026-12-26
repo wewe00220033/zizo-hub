@@ -166,6 +166,13 @@ class Window(Base):
         self.assertEqual((seen[1]["window"], seen[1]["pid"]), (True, os.getpid()))
         self.assertIsNone(hub._running_here(seen[0], self.root))
 
+    def test_window_opens_maximized(self):
+        fake = mock.MagicMock(settings={})
+        with mock.patch.dict(sys.modules, {"webview": fake}):
+            desktop.show("http://127.0.0.1:1/")
+        self.assertIs(fake.create_window.call_args.kwargs["maximized"], True)
+        fake.start.assert_called_once()
+
     def test_no_window_library_is_loaded_before_it_is_needed(self):
         code = "import sys; sys.path.insert(0, sys.argv[1]); import desktop; print('webview' in sys.modules)"
         out = subprocess.run([sys.executable, "-B", "-c", code, hub.APP_DIR], capture_output=True, text=True, timeout=30)
