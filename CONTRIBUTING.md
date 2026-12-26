@@ -20,7 +20,7 @@ Use a test data folder, not your real one. `examples/data` is made up; copy it b
 ## Rules that keep it safe
 
 - `hub.py` and `hub_mcp.py` use the Python standard library only. `pywebview` is allowed in `desktop.py` only.
-- No outside connections, no telemetry, no AI calls.
+- No telemetry. Outside connections and AI calls only in `telegram_bridge.py` and `local_agent.py`, and only after the user turns them on.
 - Nothing is deleted. Items are archived, and every change goes through `Store.change()`, which handles the lock, the backup and `changes.ndjson`.
 - The connector never gets a tool that approves, archives or deletes.
 - The page writes text with `textContent` only. No `innerHTML`, no inline styles, no outside files.

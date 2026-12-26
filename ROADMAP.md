@@ -2,7 +2,7 @@
 
 [العربية تحت](#خارطة-الطريق)
 
-The idea behind every step: **simple outside, smart inside**. The app stays a small local program: plain JSON files, no account, no cloud, no AI calls, no outside connections.
+The idea behind every step: **simple outside, smart inside**. The app stays a small local program: plain JSON files, no account, no cloud. AI calls and outside connections stay optional and off by default.
 
 These are plans, not promises. Each one has an issue where you can comment, propose a design, or take it.
 
@@ -26,7 +26,7 @@ Before 1.4 we compared Zizo Hub with [flesler/mcp-tasks](https://github.com/fles
 
 ## Not planned
 
-A database server, a web service, user accounts, cloud storage, or AI running inside the app. Agents connect from outside, through the connector.
+A database server, a web service, user accounts, cloud storage, or a model shipped inside the app. Agents connect from outside, through the connector.
 
 ---
 
@@ -34,7 +34,7 @@ A database server, a web service, user accounts, cloud storage, or AI running in
 
 # خارطة الطريق
 
-الفكرة ورا كل خطوة: **بسيط من برّه، ذكي من جوّه**. البرنامج يفضل صغير وعلى جهازك: ملفات JSON عادية، ومن غير حساب ولا سحابة ولا AI ولا أي اتصال بالخارج.
+الفكرة ورا كل خطوة: **بسيط من برّه، ذكي من جوّه**. البرنامج يفضل صغير وعلى جهازك: ملفات JSON عادية، ومن غير حساب ولا سحابة. والـ AI والاتصال بالخارج يفضلوا اختياريين ومقفولين في الأول.
 
 دي خطط مش وعود. كل واحدة ليها Issue تقدر تعلّق فيه، أو تقترح شكلها، أو تشتغل عليها.
 
@@ -58,6 +58,6 @@ A database server, a web service, user accounts, cloud storage, or AI running in
 
 ## مش في الخطة
 
-سيرفر قواعد بيانات، أو موقع، أو حسابات مستخدمين، أو تخزين سحابي، أو AI شغال جوه البرنامج. الوكلاء بيتوصلوا من برّه، عن طريق الوسيط.
+سيرفر قواعد بيانات، أو موقع، أو حسابات مستخدمين، أو تخزين سحابي، أو موديل جاي مع البرنامج نفسه. الوكلاء بيتوصلوا من برّه، عن طريق الوسيط.
 
 </div>

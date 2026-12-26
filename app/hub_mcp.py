@@ -123,7 +123,7 @@ def _task(t, doc, known, full=True):
            "tested": {"tested": True, "untested": False, "done": "unknown"}.get(state), "priority": t.get("priority"),
            **{field: next((x.get("name") for x in hub.user_list(doc, key) if x.get("id") == t.get(field)), None) for field, key in hub.TASK_LISTS.items()},
            "project": projects.get(t.get("project"), t.get("project")), "app": hub.task_app(t, inbox), **({k: t.get(k) for k in hub.CHAT} if full else {}),
-           **{k: t.get(k) for k in ("due", "waiting_for", "idea_id")}, "pinned": t.get("pinned"), "archived_at": t.get("archived_at"),
+           **{k: t.get(k) for k in ("due", "due_time", "remind", "waiting_for", "idea_id")}, "pinned": t.get("pinned"), "archived_at": t.get("archived_at"),
            "steps": [{"id": x.get("id"), "text": x.get("text"), "done": bool(x.get("done_at")), **({"in_progress": True} if x.get("started_at") and not x.get("done_at") else {})} for x in items["steps"]] if full or t.get("status") != "done" else None,
            "created": hub._created(t), "created_by": t.get("created_by"), "started_at": t.get("started_at"), "done_at": t.get("done_at"), "progress": progress,
            "links": [{k: x[k] for k in ("url", "label") if x.get(k)} for x in items["links"]],
@@ -197,7 +197,12 @@ def add_task(store, by, title, note=None, links=None, entries=None, steps=None, 
     doc = store._read("tasks.json")[0]
     out = {"added": _task(added, doc, _known(store, doc))}
     if folder:
-        out["next"] = "المشروع اتاخد من المجلد المفتوح. لو المهمة لمشروع تاني، ابعت project بـ update_task"
+        paths_doc = store._read("paths.json")[0]
+        registered = {p.get("id") for p in paths_doc.get("projects") or [] if isinstance(p, dict) and not p.get("archived_at")}
+        if added.get("project") in registered:
+            out["next"] = "المشروع اتاخد من المجلد المفتوح. لو المهمة لمشروع تاني، ابعت project بـ update_task"
+        else:
+            out["next"] = f"تنبيه: المشروع ({added.get('project')}) اتاخد من المجلد المفتوح ومش متسجل في paths.json. لو المهمة لمشروع محدد، ابعت project بالاسم الصح عبر update_task"
     elif not added.get("project"):
         out["next"] = NO_PROJECT
     return out
@@ -299,6 +304,7 @@ _EXTRA = {"section": _SECTION, "type": _TYPE,
           "session_id": _s("Session ID. OpenCode وClaude Code بيتسجل منهم لوحده. غيرهم ابعته لو تعرفه، وماتخمّنوش"),
           "session_title": _s("اسم المحادثة لو تعرفه"),
           "due": _s("الميعاد كيوم: 2026-01-31. ابعته بس لو المالك حدد ميعاد"),
+          "due_time": _s("وقت الميعاد (24 ساعة مثل 14:30). اختياري مع due"),
           "waiting_for": _s("المهمة واقفة ومستنية إيه، مثل: رد العميل. next_task بتتخطاها، وبيتشال لوحده لما تبقى in_progress أو done"),
           "pinned": {"type": "boolean", "description": "تثبيت فوق القايمة. بطلب المالك بس"}}
 _CATS = "الفئة: " + "، ".join(f"{k}={v}" for k, v in hub.CATEGORIES.items())

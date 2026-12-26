@@ -23,15 +23,17 @@ The interface is in Arabic (Egyptian). An English interface is wanted: see [CONT
 - **Ideas:** a place for thoughts that are not tasks yet. One click turns an idea into a task.
 - **Due dates:** optional. "Today" shows what is due today or late.
 - **Date and time:** when a task and each branch started and ended, how long it took, and which agent added it.
+- **Task context:** one click copies a short card (state, project, chat, branches, links, last note) to paste into any agent. Anything that looks like a key or a password is masked.
 - **History:** open a task's details to see what changed, when, and who did it.
 - **Live updates:** when an agent adds or changes something, it appears within seconds and lights up briefly.
 - **Memory and decisions:** facts and rules you want agents to follow. Everything an agent proposes waits for your approval, and only approved notes are given to agents by default.
 - **Recipes:** steps that worked once, ready to copy to an agent next time.
+- **Prompts:** text you send often, grouped by provider and port, copied exactly with one click.
 - **Folders:** open a project folder in Explorer or browse its tree. Files are only highlighted, never run.
 - **Review report:** what is open too long, what was missed, what is waiting for you.
 - **MCP connector:** ten tools for agents. It works even when the app window is closed.
 
-No AI inside, no account, no cloud, no telemetry. The app listens on `127.0.0.1` only and makes no outside connections.
+Out of the box there is no AI, no account, no cloud and no telemetry: the app listens on `127.0.0.1` only and makes no outside connections. Two optional parts are off until you turn them on (see [Telegram and the assistant](#telegram-and-the-assistant-optional)).
 
 ## Install
 
@@ -102,7 +104,7 @@ Plain JSON files in a folder of their own, by default `ZizoHub` in your user fol
 
 | File | Content |
 |---|---|
-| `tasks.json`, `ideas.json`, `memory_notes.json`, `recipes.json`, `paths.json` | What you see in the app |
+| `tasks.json`, `ideas.json`, `memory_notes.json`, `recipes.json`, `prompts.json`, `paths.json` | What you see in the app |
 | `references.json` | Optional reading list, edited by hand |
 | `changes.ndjson` | Every change, before and after, and which agent made it. Only ever added to |
 | `exports/` | Tasks you exported to a file |
@@ -118,6 +120,19 @@ An inbox line looks like this. The code at the end prevents duplicates; the date
 To use another inbox name, put `{"inbox": "my-inbox.md"}` in `settings.json` in the data folder. Add `"inbox_app": "Telegram"` to show which program the tasks came from.
 
 The [examples](examples) folder has made-up data to try.
+
+## Telegram and the assistant (optional)
+
+Both are off by default. Turn them on from "Telegram والمساعد" at the bottom of the side bar.
+
+- **Telegram** sends reminders for the tasks you choose, and answers `/tasks`, `/next`, `/add` and a few more from one chat ID, yours. Adding or finishing a task waits for `/confirm`. While it is on, the app talks to `api.telegram.org`, so task titles and project names you ask for go through Telegram. The bot token is encrypted with your Windows account and kept outside the data folder.
+- **The assistant** answers free questions, using a model server you already run on this computer. It sends that server your question with a summary of your projects, tasks and approved notes. If that server passes requests on to a cloud model, the summary goes there too. It can suggest a change, never make one without `/confirm`.
+
+The app does not come with a model. List yours in `settings.json`; they are tried in order, and only addresses on this computer are accepted:
+
+```json
+{"assistant_routes": [{"name": "local", "url": "http://127.0.0.1:8080/v1/chat/completions", "model": "my-model", "timeout": 30}]}
+```
 
 ## Run from source
 

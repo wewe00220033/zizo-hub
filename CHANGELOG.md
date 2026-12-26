@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.11.0 - 2026-12-26
+
+- **Copy a task's context.** One click on any task, or in its details, copies a short card to paste into any agent: number, title, state, project and its folder, app, chat and Session ID, links, finished and remaining branches, the last note and the last evidence, and how to read the rest with `list_tasks`. Anything that looks like a key, a token or a password is masked. The card replaces the "continue this task" message in the Copy menu.
+- **Prompts.** A new screen for text you send often, grouped by provider and port, with search, tags, and one-click copy of the exact text. Prompts live in `prompts.json`, which is created with the first prompt. Recipes are unchanged.
+- Existing data needs no change.
+
+The versions below were not released on their own. Their changes are part of 1.11.0.
+
+### From 1.10.1
+
+- Change or clear the Telegram bot token, and edit the chat ID, inside the app.
+
+### From 1.10.0
+
+- **Telegram, optional and off by default.** Reminders that repeat every few hours with quiet hours, and short commands from your own chat. Changes wait for `/confirm`.
+- **Assistant, optional and off by default.** Answers free questions through a model server you run on this computer and list in `settings.json`. No model or address is built in.
+- **Projects strip** above the tasks, with links and prompts for each project, and a number for each task inside its project.
+- **Due time** next to the due day.
+- Clearer colors for states, apps and projects, and submenus that open on hover.
+
 ## 1.9.0 - 2026-12-23
 
 - **Ideas.** A new screen for thoughts that are not tasks yet. Add one there or from quick add, turn it into a task with one click, or archive it. The task keeps the idea's notes and section. Agents can only propose an idea (`propose_idea`); turning it into a task is yours.

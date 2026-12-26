@@ -32,7 +32,7 @@ from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import PureWindowsPath
 
-VERSION = "1.9.0"
+VERSION = "1.11.0"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 PROGRAM_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else APP_DIR
 APP_ID = "zizo-hub"
@@ -45,13 +45,14 @@ SYNC_FULL_S = 30               # حتى لو الملفات ثابتة: مسار
 
 LOCK_FILE, LOG_FILE = ".hub.lock", "hub.log"
 INBOX_FILE = "inbox.md"         # يتغيّر من settings.json في مجلد البيانات: {"inbox": "اسم.md"}
-WRITABLE = ("tasks.json", "memory_notes.json", "recipes.json", "paths.json", "resume_state.json", "ideas.json")
+WRITABLE = ("tasks.json", "memory_notes.json", "recipes.json", "paths.json", "resume_state.json", "ideas.json", "prompts.json", "settings.json")
 EMPTY = {                       # ملفات اختيارية. tasks.json ليس منها: غيابه خطأ، لا قائمة فاضية
     "memory_notes.json": {"schema_version": 1, "notes": []},
     "recipes.json": {"schema_version": 1, "recipes": []},
     "paths.json": {"schema_version": 1, "projects": [], "tools_and_skills": [], "providers": []},
     "references.json": {"schema_version": 1, "references": []},
     "ideas.json": {"schema_version": 1, "ideas": []},
+    "prompts.json": {"schema_version": 1, "prompts": []},
     "settings.json": {},
 }
 
@@ -81,9 +82,20 @@ _INBOX_ID = re.compile(r"\b[A-Z]{1,8}-[0-9a-f]{8}\b")
 _INBOX_LINE = re.compile(r"^\s*- \[([ xX])\]\s+(.*?)(?:\s+—\s+(\d{4}-\d{2}-\d{2} \d{2}:\d{2}))?\s+`([A-Z]{1,8}-[0-9a-f]{8})`\s*$")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?")      # قبل 1.4 كان اليوم فقط، ويظل يُقرأ كما هو
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+_TIME_HM = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
+_QUIET_RANGE = re.compile(r"([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)")
 _LOCAL_PATH = re.compile(r"[A-Za-z]:[\\/]")          # لا مسارات نسبية ولا شبكة
 _WEB_LINK = re.compile(r"https?://[^\s/?#]\S*", re.I)
 _LINK_SECRET = re.compile(r"https?://[^\s/?#]*@", re.I)  # https://user:token@site
+# للنص اللي بيتنسخ برّه البرنامج: شكل المفاتيح المعروف، وأي قيمة بعد token= أو password: وأخواتها
+_SECRET = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"
+    r"|(?<![A-Za-z0-9])(?:sk-|gh[pousr]_|github_pat_|glpat-|xox[a-z]-|AIza|hf_|AKIA)[\w-]{12,}"
+    r"|\beyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]*)?"
+    r"|(?<!\d)\d{8,12}:[\w-]{30,}", re.S)
+_SECRET_VALUE = re.compile(
+    r"((?:api[_-]?key|token|password|passwd|secret|توكن|باسورد|كلمة السر|كلمة المرور)[\"'`]?\s*[:=]\s*[\"'`]?|\b(?:bearer|basic)\s+(?=[!-~]{16}))(?=[!-~])[^\s\"'`،؛&]+", re.I)
+_LINK_USER = re.compile(r"(https?://)[^\s/?#@]*@", re.I)
 _reserved = getattr(os.path, "isreserved", None) or (lambda p: p != p.rstrip(" .") or PureWindowsPath(p).is_reserved())
 
 
@@ -148,6 +160,49 @@ def _due(value):
         return date.fromisoformat(value).isoformat()
     except (TypeError, ValueError):
         raise HubError("الميعاد: اكتبه كده 2026-01-31") from None
+
+
+def _due_time(value):
+    """ساعة اختيارية للميعاد (24 ساعة مثل 14:30). الفاضي يشيلها."""
+    if value in (None, ""):
+        return None
+    if not isinstance(value, str) or not _TIME_HM.fullmatch(value.strip()):
+        raise HubError("وقت الميعاد: اكتبه كده 14:30")
+    return value.strip()
+
+
+def _remind_obj(value):
+    """إعدادات التذكير الدوري لمهمة. None يوقف ويشيل التذكير."""
+    if value in (None, "", False):
+        return None
+    if not isinstance(value, dict):
+        raise HubError("التذكير: قيمة غير صحيحة")
+    every = value.get("every_hours")
+    if type(every) is not int or not 1 <= every <= 168:
+        raise HubError("كل كام ساعة: اكتب رقم من 1 لـ 168")
+    max_rep = value.get("max_repeats", 5)
+    if max_rep in (None, "", 0):
+        max_rep = 0
+    elif type(max_rep) is not int or not 1 <= max_rep <= 100:
+        raise HubError("عدد التكرارات: اكتب رقم من 1 لـ 100 أو 0 لغير محدود")
+    sent = value.get("sent_count", 0)
+    if type(sent) is not int or not 0 <= sent <= 1000:
+        sent = 0
+    quiet = value.get("quiet_hours")
+    if quiet in (None, ""):
+        quiet = None
+    elif not isinstance(quiet, str) or not _QUIET_RANGE.fullmatch(quiet.strip()):
+        raise HubError("ساعات الهدوء: اكتبها كده 23:00-08:00")
+    else:
+        quiet = quiet.strip()
+    out = {"every_hours": every, "max_repeats": max_rep, "sent_count": sent, "enabled": value.get("enabled", True) is not False}
+    if quiet:
+        out["quiet_hours"] = quiet
+    for k in ("last_sent_at", "snooze_until"):
+        v = value.get(k)
+        if isinstance(v, str) and _DATE.fullmatch(v.strip()):
+            out[k] = v.strip()
+    return out
 
 
 def _choice(value, allowed, label):
@@ -497,9 +552,27 @@ def find_project(paths_doc, tasks, value):
     return next((t["project"] for t in tasks if isinstance(t.get("project"), str) and _plain(t["project"]) == _plain(value)), value) or None
 
 
+def project_seqs(tasks):
+    """ترقيم عرض مستقل لكل مشروع (1، 2، 3...) بدون لمس أرقام T-xxx الأصلية."""
+    buckets = {}
+    for t in tasks:
+        p = t.get("project")
+        if isinstance(p, str) and p:
+            buckets.setdefault(p, []).append(t)
+    seqs = {}
+    for pid, rows in buckets.items():
+        def sort_key(t):
+            m = re.search(r"\d+", str(t.get("id") or ""))
+            return (str(_created(t) or ""), int(m.group(0)) if m else 0, str(t.get("id") or ""))
+        for idx, t in enumerate(sorted(rows, key=sort_key), start=1):
+            seqs[t.get("id")] = idx
+    return seqs
+
+
 def project_list(paths_doc, tasks):
     """مشاريع paths.json، ومعاها أي اسم مكتوب في مهمة ومش متسجل هناك. places: مجلدات المشروع. الملفات نفسها مابتتنقلش ولا بتتنسخ."""
     used = {t.get("project") for t in tasks if isinstance(t.get("project"), str) and t.get("project")}
+    meta_map = paths_doc.get("project_meta") if isinstance(paths_doc.get("project_meta"), dict) else {}
     rows, out = {}, {}
     for p in _projects(paths_doc):
         if not p.get("archived_at") or p["id"] in used:
@@ -507,10 +580,65 @@ def project_list(paths_doc, tasks):
     for key in sorted(rows, key=lambda k: rows[k].get("part_of") in rows):       # الأصل قبل اللي جزء منه
         p = rows[key]
         top = p["part_of"] if p.get("part_of") in out else key
-        out.setdefault(top, {"id": key, "name": str(p.get("name") or key), "places": []})["places"].append(key)
+        entry = out.setdefault(top, {"id": key, "name": str(p.get("name") or key), "places": [], "links": [], "prompts": []})
+        entry["places"].append(key)
+        for field in ("links", "prompts"):
+            extra = p.get(field) if isinstance(p.get(field), list) else []
+            if extra and not entry[field]:
+                entry[field] = list(extra)
     for name in sorted(used - set(rows)):
-        out[name] = {"id": name, "name": name, "places": []}
+        out[name] = {"id": name, "name": name, "places": [], "links": [], "prompts": []}
+    for pid, entry in out.items():
+        m = meta_map.get(pid) if isinstance(meta_map.get(pid), dict) else {}
+        for field in ("links", "prompts"):
+            if isinstance(m.get(field), list):
+                entry[field] = list(m[field])
     return list(out.values())
+
+
+def project_meta_update(store, body):
+    """إضافة أو شيل رابط أو برومبت سريع لمشروع داخل paths.json (يدعم المشاريع المسجلة وغير المسجلة)."""
+    pid = _text(body.get("project"), "المشروع", 200)
+    kind = _choice(body.get("kind"), ("links", "prompts"), "النوع")
+    op = _choice(body.get("op"), ("add", "remove"), "العملية")
+
+    def fn(doc):
+        meta = doc.setdefault("project_meta", {})
+        entry = meta.setdefault(pid, {"links": [], "prompts": []})
+        items = entry.setdefault(kind, [])
+        before = _copy(entry)
+        if op == "add":
+            if kind == "links":
+                item = _item_fields("links", {"url": body.get("url"), "label": body.get("label")})
+            else:
+                item = {"title": _text(body.get("label"), "اسم البرومبت", 120), "text": _text(body.get("text"), "نص البرومبت", 8000)}
+            item["id"] = _next_id(items, "PL" if kind == "links" else "PP", 1)
+            item["at"] = _now()
+            items.append(item)
+        else:
+            target = _text(body.get("id"), "الرقم", 40)
+            new_items = [x for x in items if x.get("id") != target]
+            if len(new_items) == len(items):
+                raise HubError("البند مش موجود", 404)
+            entry[kind] = new_items
+        return [(pid, before, _copy(entry))]
+    store.change("paths.json", "project_meta_" + op, fn)
+
+
+def settings_telegram_update(store, body):
+    """تعديل الإعدادات غير السرية فقط لـ Telegram والمساعد المحلي (لا يقبل التوكن أبداً)."""
+    def fn(doc):
+        before = _copy(doc)
+        for key in ("telegram_enabled", "assistant_enabled"):
+            if key in body:
+                doc[key] = _flag(body[key], key)
+        if "telegram_chat_id" in body:
+            cid = _text(body["telegram_chat_id"], "Chat ID", 60, required=False)
+            if cid and not re.fullmatch(r"-?\d{3,20}", cid):
+                raise HubError("Chat ID لازم يكون أرقام فقط")
+            doc["telegram_chat_id"] = cid
+        return [("settings", before, _copy(doc))] if doc != before else []
+    store.change("settings.json", "settings_telegram", fn)
 
 
 def _item_fields(key, value):
@@ -616,6 +744,10 @@ def _task_fields(store, doc, task, body):
             new[field] = value
     if "due" in body:
         new["due"] = _due(body["due"])
+    if "due_time" in body:
+        new["due_time"] = _due_time(body["due_time"])
+    if "remind" in body:
+        new["remind"] = _remind_obj(body["remind"])
     if "waiting_for" in body:
         new["waiting_for"] = " ".join(_text(body["waiting_for"], "مستنية إيه", 300, required=False).split()) or None
     if "target_count" in body:
@@ -1049,15 +1181,38 @@ def recipe_add(store, body):
     return store.change("recipes.json", "recipe_add", fn)[0][2]
 
 
-def _recipe_change(action, apply):
+def _recipe_change(action, apply, key="recipes"):
     def run(store, body):
         def fn(doc):
-            r = _pick(_items(doc, "recipes", "recipes.json"), body)
+            r = _pick(_items(doc, key, key + ".json"), body)
             before = _copy(r)
             apply(r, body)
             return [(r["id"], before, _copy(r))] if r != before else []
-        store.change("recipes.json", action, fn)
+        store.change(key + ".json", action, fn)
     return run
+
+
+# ======================================================================
+# البرومبتات: نص واحد يتنسخ زي ما هو، متصنّف بالمزود والبورت
+# ======================================================================
+def _prompt_fields(body):
+    tags = body.get("tags") or []
+    if not isinstance(tags, list) or len(tags) > 20:
+        raise HubError("الوسوم: قيمة غير صحيحة")
+    tags = [t for t in (_text(x, "الوسم", 40, required=False) for x in tags) if t]
+    return {"title": _text(body.get("title"), "اسم البرومبت", 200), "text": _text(body.get("text"), "نص البرومبت", 20000),
+            "provider": _text(body.get("provider"), "المزود", 60, required=False) or "عام",
+            "port": _number(body.get("port"), "البورت", 65535),
+            "tags": list(dict.fromkeys(tags)), "note": _text(body.get("note"), "الملاحظة", 1000, required=False)}
+
+
+def prompt_add(store, body):
+    def fn(doc):
+        items = _items(doc, "prompts", "prompts.json")
+        p = {"id": _next_id(items, "PR", 3), **_prompt_fields(body), "created_at": _now(), "archived_at": None}
+        items.append(p)
+        return [(p["id"], None, _copy(p))]
+    return store.change("prompts.json", "prompt_add", fn)[0][2]
 
 
 # ======================================================================
@@ -1113,9 +1268,15 @@ ACTIONS = {
     "recipe/verify": _recipe_change("recipe_verify", lambda r, b: r.update(last_verified=_now())),
     "recipe/archive": _recipe_change("recipe_archive", lambda r, b: r.update(archived_at=_now())),
     "recipe/restore": _recipe_change("recipe_restore", lambda r, b: r.update(archived_at=None)),
+    "prompt/add": prompt_add,
+    "prompt/update": _recipe_change("prompt_update", lambda p, b: p.update(_prompt_fields(b), updated_at=_now()), "prompts"),
+    "prompt/archive": _recipe_change("prompt_archive", lambda p, b: p.update(archived_at=_now()), "prompts"),
+    "prompt/restore": _recipe_change("prompt_restore", lambda p, b: p.update(archived_at=None), "prompts"),
     "idea/add": idea_add, "idea/update": idea_update, "idea/to_task": idea_to_task,
     "idea/archive": _idea_archive(True), "idea/restore": _idea_archive(False),
     "path/add": path_add, "path/archive": _path_archive(True), "path/restore": _path_archive(False),
+    "project/meta": project_meta_update,
+    "settings/telegram": settings_telegram_update,
 }
 
 
@@ -1259,8 +1420,11 @@ def _task_diff(before, after, names):
     field("الأولوية", *(PRIORITY.get(t.get("priority"), t.get("priority")) for t in (before or after, after)))
     for key, label in {"project": "المشروع", "section": "القسم", "type": "النوع"}.items():
         field(label, *(names.get(t.get(key), t.get(key)) for t in (before, after)))
-    for key, label in {"app": "التطبيق", "session_title": "المحادثة", "target_count": "الهدف", "due": "الميعاد", "waiting_for": "مستنية", "idea_id": "من الفكرة"}.items():
+    for key, label in {"app": "التطبيق", "session_title": "المحادثة", "target_count": "الهدف", "due": "الميعاد", "due_time": "وقت الميعاد", "waiting_for": "مستنية", "idea_id": "من الفكرة"}.items():
         field(label, before.get(key), after.get(key))
+    if before.get("remind") != after.get("remind"):
+        rem = after.get("remind")
+        out.append(f"التذكير: كل {rem['every_hours']} ساعة" if isinstance(rem, dict) and rem.get("enabled") is not False else "التذكير: متوقف/اتشال")
     for key, on, off in (("pinned", "اتثبتت فوق", "التثبيت اتشال"), ("archived_at", "راحت الأرشيف", "رجعت من الأرشيف")):
         if bool(before.get(key)) != bool(after.get(key)):
             out.append(on if after.get(key) else off)
@@ -1309,7 +1473,53 @@ def task_history(store, body):
     return {"items": rows[::-1][:HISTORY_LIMIT], "more": max(0, len(rows) - HISTORY_LIMIT)}
 
 
-QUERIES = {"open": path_open, "tree": path_tree, "export": task_export, "history": task_history}
+def redact(text):
+    """يخبّي أي حاجة شكلها مفتاح أو توكن أو باسورد، ويسيب الـ Session ID وأرقام الـ commits زي ما هي."""
+    return _LINK_USER.sub(r"\1", _SECRET_VALUE.sub(r"\1[متخبّي]", _SECRET.sub("[متخبّي]", text)))
+
+
+def _clip(value, limit):
+    value = redact(str(value or "").strip())          # قبل القص، وإلا نص مفتاح مقصوص مايتعرفش
+    return value if len(value) <= limit else value[:limit].rstrip() + "…"
+
+
+CONTEXT_ITEMS = 40              # الباقي بيتقري بـ list_tasks، فالبطاقة تفضل قصيرة
+
+
+def task_context(store, body):
+    """بطاقة قصيرة تتلزق في أي محرر، فالوكيل يعرف المهمة ومكانها من أول رسالة. التفاصيل كلها بـ list_tasks."""
+    task = _pick(_items(store._read("tasks.json")[0], "tasks", "tasks.json"), body, check=False)
+    paths = store._read("paths.json")[0]
+    project = next((p for p in project_list(paths, [task]) if p["id"] == task.get("project")), None)
+    folders = [str(p["path"]) for p in _projects(paths) if project and p["id"] in project["places"] and p.get("path") and not p.get("archived_at")]
+    steps, links, notes = (task_items(task, k) for k in ("steps", "links", "notes"))
+    rows = [("الحالة", TASK_STATE.get(task_state(task))), ("في الأرشيف من", task.get("archived_at")), ("الأولوية", PRIORITY.get(task.get("priority"))),
+            ("المشروع", project and project["name"]), ("مجلد المشروع", " ، ".join(folders)), ("التطبيق", task_app(task, inbox_app(store))),
+            ("المحادثة", task.get("session_title")), ("Session ID", task.get("session_id")), ("الميعاد", task.get("due")), ("مستنية", task.get("waiting_for"))]
+    out = [f"# {task.get('id')} · {task.get('title')}", "",
+           f"مهمة من Zizo Hub. اقرا تفاصيلها كلها الأول بأداة zizo-hub: list_tasks id={task.get('id')}، ولو هتشتغل عليها خلّيها in_progress.", "",
+           *(f"- {k}: {v}" for k, v in rows if v)]
+
+    def part(label, items, line):
+        if items:
+            out.extend(["", f"## {label}", *map(line, items[:CONTEXT_ITEMS])])
+            if len(items) > CONTEXT_ITEMS:
+                out.append(f"- و{len(items) - CONTEXT_ITEMS} كمان في list_tasks")
+
+    def step(x):
+        doing = not x.get("done_at") and x.get("started_at") and task_state(task) == "doing"
+        return f"- {x.get('id')} {_clip(x.get('text'), 300)}{' (شغال دلوقتي)' if doing else ''}"
+    part("فروع خلصت", [x for x in steps if x.get("done_at")], step)
+    part("فروع فاضلة", [x for x in steps if not x.get("done_at")], step)
+    part("الروابط والمسارات", links, lambda x: f"- {x['label'] + ': ' if x.get('label') else ''}{x.get('url')}")
+    part("آخر ملاحظة", notes[-1:], lambda x: f"{x.get('at') or ''}{' · ' + x['by'] if x.get('by') else ''}\n{_clip(x.get('text'), 700)}".strip())
+    proof = str(task.get("evidence") or "").strip()
+    last = [m.start() for m in re.finditer(r"^\d{4}-\d\d-\d\d", proof, re.M)]        # الوسيط بيبدأ كل دليل جديد بتاريخه
+    part("آخر دليل", [proof[last[-1]:] if last else proof] if proof else [], lambda x: _clip(x, 700))
+    return {"text": redact("\n".join(out)) + "\n"}
+
+
+QUERIES = {"open": path_open, "tree": path_tree, "export": task_export, "history": task_history, "context": task_context}
 
 
 # ======================================================================
@@ -1367,6 +1577,7 @@ def build_state(store):
         _, notes = load("memory_notes.json", "notes")
         _, recipes = load("recipes.json", "recipes")
         _, ideas = load("ideas.json", "ideas")
+        _, prompts = load("prompts.json", "prompts")
         paths, _ = load("paths.json")
         refs, _ = load("references.json")
         try:
@@ -1386,16 +1597,18 @@ def build_state(store):
         if isinstance(it.get("path"), str):
             it["exists"], it["dir"] = os.path.exists(it["path"]), os.path.isdir(it["path"])
     from_inbox = inbox_app(store)
+    seqs = project_seqs(tasks)
     state = {
         "app": VERSION, "today": _today(), "root": store.root.replace("\\", "/"), "errors": errors, "inbox": inbox,
         "labels": {"status": TASK_STATUS, "state": TASK_STATE, "priority": PRIORITY, "category": CATEGORIES, "source": SOURCES},
         "trusted": TRUSTED, "stale_days": STALE_DAYS, "recent_days": RECENT_DAYS, **lists, "projects": project_list(paths, tasks), "apps": APPS,
         "tasks": [{**t, **{k: task_items(t, k, live=False) for k in TASK_ITEMS}, "rev": _rev(t), "state": task_state(t), "progress": task_progress(t), "due_in": due_days(t),
-                   "created": _created(t), "age": _days_since(_created(t)), "app": task_app(t, from_inbox), "app_saved": bool(t.get("app")),
+                   "seq": seqs.get(t.get("id")), "created": _created(t), "age": _days_since(_created(t)), "app": task_app(t, from_inbox), "app_saved": bool(t.get("app")),
                    "project": t["project"] if isinstance(t.get("project"), str) else None} for t in tasks],
         "notes": [{**n, "rev": _rev(n), "state": note_status(n),
                    "tampered": n.get("status") == "approved" and note_status(n) != "approved"} for n in notes],
         "recipes": [{**r, "rev": _rev(r)} for r in recipes],
+        "prompts": [{**p, "rev": _rev(p)} for p in prompts],
         "ideas": [{**x, "rev": _rev(x), "state": idea_state(x)} for x in ideas],
         "paths": paths, "references": refs.get("references") or [], "verdict_labels": refs.get("verdict_labels") or {},
         "report": build_report(tasks, notes, inbox), "memory_markdown": memory_markdown(notes),
@@ -1415,6 +1628,8 @@ class Server(ThreadingHTTPServer):
         self.store, self.window = store, window
         self.last_seen = time.monotonic()
         self.synced = (None, None, 0)
+        import telegram_bridge
+        self.telegram = telegram_bridge.TelegramBridge(store)
         super().__init__(("127.0.0.1", port), Handler)
 
     def server_bind(self):
@@ -1500,6 +1715,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, self.server.sync(self.path.partition("?since=")[2]))
         elif self.path == "/api/ping":
             self._json(200, {"app": APP_ID, "version": VERSION, "root": self.server.store.root, "pid": os.getpid(), "window": self.server.window})
+        elif self.path == "/api/telegram/status":
+            self._json(200, self.server.telegram.status())
         else:                            # لا يُقدَّم أي ملف بالاسم، فلا مجال لـ path traversal
             raise HubError("غير موجود", 404)
 
@@ -1516,6 +1733,40 @@ class Handler(BaseHTTPRequestHandler):
         if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
             raise HubError("نوع الطلب غير مدعوم", 415)
         name = self.path.removeprefix("/api/") if self.path.startswith("/api/") else None
+        if name == "telegram/test":
+            if self.length is None:
+                raise HubError("طلب ناقص", 411)
+            self._json(200, self.server.telegram.send_test())
+            return
+        if name == "telegram/token":
+            if self.length is None:
+                raise HubError("طلب ناقص", 411)
+            if self.length > 2048:
+                raise HubError("الطلب أكبر من المسموح", 413)
+            try:
+                body = json.loads(self.raw.decode("utf-8")) if self.raw else {}
+            except (ValueError, UnicodeDecodeError):
+                raise HubError("طلب غير مفهوم") from None
+            if not isinstance(body, dict):
+                raise HubError("طلب غير مفهوم")
+            if body.get("clear") is True:
+                res = self.server.telegram.clear_token()
+            else:
+                res = self.server.telegram.save_token(body.get("token"), verify=body.get("verify", True) is not False)
+            self._json(200, {**res, "status": self.server.telegram.status()})
+            return
+        if name == "assistant/ask":
+            if self.length is None:
+                raise HubError("طلب ناقص", 411)
+            if self.length > MAX_BODY:
+                raise HubError("النص أكبر من المسموح", 413)
+            try:
+                body = json.loads(self.raw.decode("utf-8")) if self.raw else {}
+            except (ValueError, UnicodeDecodeError):
+                raise HubError("طلب غير مفهوم") from None
+            import local_agent
+            self._json(200, local_agent.ask(body.get("message") if isinstance(body, dict) else "", build_state(self.server.store), self.server.telegram.settings()))
+            return
         action, query = ACTIONS.get(name), QUERIES.get(name)
         if not action and not query:
             raise HubError("غير موجود", 404)
@@ -1533,6 +1784,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, query(self.server.store, body))
             return
         action(self.server.store, body)
+        if name == "settings/telegram":
+            self.server.telegram.restart_if_enabled()
         self._json(200, build_state(self.server.store))
 
 
@@ -1614,8 +1867,10 @@ def main(argv=None):
     if not args.no_window:
         webbrowser.open(url)
     if server:
+        server.telegram.start()
         print(f"[{_now()}] شغال على {url}", flush=True)
         serve_until_idle(server)
+        server.telegram.stop()
         print(f"[{_now()}] اتقفل", flush=True)
     return 0
 

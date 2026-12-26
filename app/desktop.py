@@ -123,6 +123,7 @@ def main(argv=None):
     if not has_webview2():
         return in_browser(url, server, "جهازك ناقصه Microsoft WebView2 (بينزل مجاناً من موقع Microsoft)")
     if server:
+        server.telegram.start()
         threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f"[{hub._now()}] النافذة على {url}", flush=True)
     try:
@@ -133,6 +134,7 @@ def main(argv=None):
             server.shutdown()
         return in_browser(url, server, "نافذة البرنامج ماقدرتش تفتح (التفاصيل في hub.log)")
     if server:
+        server.telegram.stop()
         server.shutdown()
         with store.lock:                 # حفظ بدأ قبل الإغلاق بلحظة يكمل للآخر
             server.server_close()
