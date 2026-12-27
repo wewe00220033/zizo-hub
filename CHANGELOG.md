@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.2 - 2026-12-27
+
+- **Small window: X goes back to the big window** instead of closing the program, so Telegram reminders keep running. X on the big window closes the program, as before.
+
 ## 1.12.1 - 2026-12-27
 
 - **Telegram: a new bot answers again.** The number of the last message read was kept from the previous bot, so messages to a new bot could be ignored. It is now kept per bot.

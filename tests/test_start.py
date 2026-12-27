@@ -198,6 +198,40 @@ class Window(Base):
             small(True)
             self.assertEqual(form.Bounds, (50, 60, 400, 500))
 
+    def test_x_on_the_small_window_goes_back_to_the_big_one(self):
+        class Hook(list):
+            def __iadd__(self, f):
+                self.append(f)
+                return self
+        forms = mock.MagicMock()
+        form = mock.Mock(_scale=1.0, TopMost=False, WindowState="Maximized", Invoke=lambda go: go(), FormClosing=Hook())
+        fake = mock.MagicMock(settings={})
+        window = fake.create_window.return_value
+        window.native, window.events.loaded = form, Hook()
+        asked = threading.Event()
+        window.evaluate_js.side_effect = lambda js: asked.set()
+        user, other = forms.CloseReason.UserClosing, "WindowsShutDown"
+        with mock.patch.dict(sys.modules, {"webview": fake, "System": mock.MagicMock(Action=lambda f: f), "System.Drawing": mock.MagicMock(), "System.Windows": mock.MagicMock(), "System.Windows.Forms": forms}):
+            desktop.show("http://127.0.0.1:1/")
+            hook = next(f for f in window.events.loaded if f.__name__ == "x_on_small")
+            hook()
+            hook()                                           # تحميل تاني للصفحة
+            self.assertEqual(len(form.FormClosing), 1)
+            small = next(f for f in window.expose.call_args.args if f.__name__ == "mini_window")
+
+            def press(reason):
+                args = mock.Mock(Cancel=False, CloseReason=reason)
+                form.FormClosing[0](form, args)
+                return args.Cancel
+            self.assertFalse(press(user))                    # الكبيرة بتقفل زي ما هي
+            small(True)
+            self.assertFalse(press(other))                   # قفل ويندوز مايتعطلش
+            self.assertTrue(press(user))
+            self.assertTrue(asked.wait(3))
+            self.assertFalse(form.TopMost)
+            window.evaluate_js.assert_called_once_with("setMini(false)")
+            self.assertFalse(press(user))
+
     def test_no_window_library_is_loaded_before_it_is_needed(self):
         code = "import sys; sys.path.insert(0, sys.argv[1]); import desktop; print('webview' in sys.modules)"
         out = subprocess.run([sys.executable, "-B", "-c", code, hub.APP_DIR], capture_output=True, text=True, timeout=30)

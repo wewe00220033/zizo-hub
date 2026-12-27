@@ -121,10 +121,25 @@ def show(url):
             form.MaximizeBox = not on
             form.TopMost = bool(on)
         form.Invoke(Action(go))
+
+    def x_on_small():
+        """X على النافذة الصغيرة يرجّع الكبيرة، والبرنامج وتذكيراته يفضلوا شغالين. قفل ويندوز وبرنامج التركيب ليهم سبب تاني، فبيقفلوا عادي."""
+        from System.Windows.Forms import CloseReason
+        form = window.native
+
+        def on_closing(_, args):
+            if form.TopMost and args.CloseReason == CloseReason.UserClosing:
+                args.Cancel = True
+                mini_window(False)
+                threading.Thread(target=window.evaluate_js, args=("setMini(false)",), daemon=True).start()      # الصفحة ترد على خيط النافذة، فمانستناهاش هنا
+        if not was.get("x"):                 # loaded بييجي مع كل تحميل للصفحة
+            was["x"] = True
+            form.FormClosing += on_closing
     webview.settings["ALLOW_FILE_URLS"] = False
     # يفتح مالي الشاشة. width وheight هما المقاس اللي يرجعله لو المستخدم صغّره
     window = webview.create_window(TITLE, url, width=1180, height=820, maximized=True, min_size=BIG_MIN, background_color="#0e1014", text_select=True, zoomable=True)
     window.events.loaded += allow_right_click
+    window.events.loaded += x_on_small
     window.expose(paint_bar, mini_window)        # الصفحة تنادي الأولى عند الفتح وعند التبديل بين الفاتح والغامق، والتانية من زرار «النافذة الصغيرة»
     webview.start(gui="edgechromium", private_mode=False, icon=os.path.join(hub.APP_DIR, "hub.ico"),
                   storage_path=os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "ZizoHub", "WebView2"))

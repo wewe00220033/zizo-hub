@@ -24,7 +24,7 @@ The interface is in Arabic (Egyptian). An English interface is wanted: see [CONT
 - **Relations:** link tasks, ideas, decisions, recipes and prompts: "blocked by", "came from", "solved by" or "related to". Both sides show the link, and a click opens the other item. Archiving one side never breaks the other.
 - **Map:** a picture of those links and nothing else. Drag it, zoom it, or walk through it with the arrow keys, and open any card.
 - **Suggestions:** possible duplicates and related items, found by comparing words on your own computer. Link them, merge them, leave them for later, or dismiss them for good. A merge moves branches, notes, links and evidence to the item you keep, and archives the other one whole.
-- **Small window:** today's tasks and quick add in a small window that stays above other programs. One button switches back.
+- **Small window:** today's tasks and quick add in a small window that stays above other programs. One button, or X, switches back.
 - **Due dates:** optional. "Today" shows what is due today or late.
 - **Date and time:** when a task and each branch started and ended, how long it took, and which agent added it.
 - **Task context:** one click copies a short card (state, project, chat, branches, relations, links, last note) to paste into any agent. Anything that looks like a key or a password is masked.
