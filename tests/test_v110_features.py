@@ -5,6 +5,9 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
+import time
+import urllib.error
 import unittest
 from datetime import datetime, timedelta
 from unittest import mock
@@ -181,6 +184,87 @@ class V110Features(unittest.TestCase):
         bridge.clear_token()
         self.assertFalse(os.path.exists(tok_file))
         self.assertEqual(bridge.status()["chat_id"], "555555")
+
+    def _bridge_with(self, token):
+        with open(os.path.join(self.root, "settings.json"), "w", encoding="utf-8") as f:
+            json.dump({"schema_version": 1, "telegram_enabled": True, "telegram_chat_id": "555",
+                       "telegram_token_file": os.path.join(self.root, "tok.bin")}, f)
+        with open(os.path.join(self.root, "tok.bin"), "wb") as f:
+            f.write(b"x")
+        p = mock.patch.object(telegram_bridge, "load_token", side_effect=lambda s: token[0])
+        p.start()
+        self.addCleanup(p.stop)
+        bridge = telegram_bridge.TelegramBridge(self.store)
+        self.addCleanup(bridge.stop)
+        return bridge
+
+    def test_restart_retires_the_old_poll_loop(self):
+        polling = set()
+
+        def fake(token, method, payload=None, timeout=15):
+            if method == "getUpdates":
+                polling.add(threading.current_thread())
+                time.sleep(2)                       # أطول من مهلة الانتظار في restart (1.5 ثانية)
+                return []
+            return {"username": "demo_bot"}
+
+        bridge = self._bridge_with(["111:a"])
+        with mock.patch.object(telegram_bridge, "_tg_call", side_effect=fake):
+            bridge.start()
+            old = bridge._poll_thread
+            for _ in range(50):
+                if old in polling:
+                    break
+                time.sleep(0.05)
+            self.assertIn(old, polling)
+            bridge.restart_if_enabled()
+            self.assertIsNot(bridge._poll_thread, old)
+            old.join(timeout=4)
+            self.assertFalse(old.is_alive())
+            self.assertTrue(bridge._poll_thread.is_alive())
+            bridge.stop()
+            bridge._poll_thread.join(timeout=4)
+
+    def test_new_bot_does_not_inherit_the_old_bots_message_number(self):
+        with open(os.path.join(self.root, telegram_bridge.STATE_FILE), "w", encoding="utf-8") as f:
+            json.dump({"last_update_id": 900000}, f)     # شكل الملف القديم من بوت تاني
+        asked, sent, done = [], [], threading.Event()
+
+        def fake(token, method, payload=None, timeout=15):
+            if method == "getUpdates":
+                asked.append(payload["offset"])
+                if len(asked) == 1:
+                    return [{"update_id": 42, "message": {"chat": {"id": 555}, "text": "/help"}}]
+                done.set()
+                time.sleep(0.05)
+                return []
+            if method == "sendMessage":
+                sent.append(payload["text"])
+                return {"message_id": 1}
+            return {"username": "demo_bot"}
+
+        bridge = self._bridge_with(["222:secretpart"])
+        with mock.patch.object(telegram_bridge, "_tg_call", side_effect=fake):
+            bridge.start()
+            self.assertTrue(done.wait(5))
+            bridge.stop()
+            bridge._poll_thread.join(timeout=3)
+        self.assertEqual(asked[:2], [0, 43])
+        self.assertEqual(len(sent), 1)
+        with open(os.path.join(self.root, telegram_bridge.STATE_FILE), encoding="utf-8") as f:
+            raw = f.read()
+        self.assertNotIn("secretpart", raw)
+        self.assertEqual(bridge._load_offset("222"), 42)
+        self.assertEqual(bridge._load_offset("333"), 0)
+
+    def test_telegram_refusals_are_explained_without_the_token(self):
+        for code in (400, 401, 403, 409):
+            err = urllib.error.HTTPError("https://x/bot1:SECRET/m", code, "no", {}, None)
+            with mock.patch.object(telegram_bridge.urllib.request, "urlopen", side_effect=err):
+                with self.assertRaises(hub.HubError) as cm:
+                    telegram_bridge._tg_call("1:SECRET", "sendMessage", {})
+            self.assertIn(str(code), str(cm.exception))
+            self.assertNotIn("SECRET", str(cm.exception))
 
 
 if __name__ == "__main__":

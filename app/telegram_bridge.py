@@ -165,6 +165,14 @@ def format_reminder_text(task, project_name=None):
 # ======================================================================
 # اتصال Telegram HTTP (بدون تسريب التوكن في أي خطأ)
 # ======================================================================
+HTTP_WHY = {
+    400: "Telegram رفض الطلب. راجع Chat ID، وافتح محادثة البوت ودوس Start",
+    401: "Telegram رفض التوكن. هات توكن جديد من @BotFather واحفظه هنا",
+    403: "البوت مش مسموحله يبعتلك. افتح محادثته في Telegram ودوس Start",
+    409: "فيه برنامج تاني بيستقبل رسايل نفس البوت، فالأوامر مش هتوصل هنا. اقفله، أو استخدم بوت لوحده",
+}
+
+
 def _tg_call(token, method, payload=None, timeout=15):
     url = f"{TELEGRAM_API}{token}/{method}"
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
@@ -177,6 +185,8 @@ def _tg_call(token, method, payload=None, timeout=15):
                 raise RuntimeError(str(out.get("description") or "Telegram API error"))
             return out.get("result")
     except urllib.error.HTTPError as e:
+        if e.code in HTTP_WHY:
+            raise hub.HubError(f"{HTTP_WHY[e.code]} (HTTP {e.code})", 502) from None
         raise RuntimeError(f"Telegram HTTP {e.code}") from None
     except (OSError, ValueError, TimeoutError) as e:
         # لا نمرر str(url) أبداً حتى لا يتسرب التوكن
@@ -230,6 +240,8 @@ class TelegramBridge:
         if verify:
             try:
                 bot = _tg_call(token, "getMe", timeout=10)
+            except hub.HubError as e:
+                raise hub.HubError(f"{e}. المحفوظ قبل كده زي ما هو.") from None
             except Exception as e:
                 raise hub.HubError(f"فشل التحقق من التوكن على Telegram ({type(e).__name__}). التوكن القديم زي ما هو.") from None
             if not isinstance(bot, dict) or bot.get("is_bot") is not True:
@@ -291,17 +303,19 @@ class TelegramBridge:
     def _state_path(self):
         return self.store._path(STATE_FILE)
 
-    def _load_offset(self):
+    def _load_offset(self, bot):
+        """كل بوت ليه ترقيم لوحده. رقم بوت تاني كان بيخلي رسايل البوت الجديد تتجاهل."""
         try:
             with open(self._state_path(), encoding="utf-8") as f:
-                return int(json.load(f).get("last_update_id", 0))
-        except (OSError, ValueError, TypeError):
+                doc = json.load(f)
+            return int(doc.get("last_update_id", 0)) if doc.get("bot") == bot else 0
+        except (OSError, ValueError, TypeError, AttributeError):
             return 0
 
-    def _save_offset(self, update_id):
+    def _save_offset(self, update_id, bot):
         tmp = f"{self._state_path()}.{secrets.token_hex(4)}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"last_update_id": int(update_id), "updated_at": hub._now()}, f)
+            json.dump({"bot": bot, "last_update_id": int(update_id), "updated_at": hub._now()}, f)
         os.replace(tmp, self._state_path())
 
     def send_message(self, text):
@@ -336,9 +350,10 @@ class TelegramBridge:
         if not s.get("telegram_chat_id") or not os.path.isfile(s.get("telegram_token_file") or default_token_file()):
             self.last_error = "الإعدادات ناقصة (telegram_chat_id أو ملف التوكن)"
             return False
-        self.stop_event.clear()
-        self._remind_thread = threading.Thread(target=self._remind_loop, name="zizo-remind", daemon=True)
-        self._poll_thread = threading.Thread(target=self._poll_loop, name="zizo-tg-poll", daemon=True)
+        self.stop_event.set()
+        self.stop_event = stop = threading.Event()       # إشارة لكل تشغيلة. لو اتشاركت، القديمة ترجع تشتغل مع الجديدة، ويحصل 409 وتذكيرات مكررة
+        self._remind_thread = threading.Thread(target=self._remind_loop, args=(stop,), name="zizo-remind", daemon=True)
+        self._poll_thread = threading.Thread(target=self._poll_loop, args=(stop,), name="zizo-tg-poll", daemon=True)
         self._remind_thread.start()
         self._poll_thread.start()
         return True
@@ -377,16 +392,16 @@ class TelegramBridge:
                 self.store.by = prev_by
         return sent_total
 
-    def _remind_loop(self):
+    def _remind_loop(self, stop):
         # فحص أولي خفيف بعد 10 ثواني من التشغيل (single catch-up)
-        if self.stop_event.wait(10):
+        if stop.wait(10):
             return
-        while not self.stop_event.is_set():
+        while not stop.is_set():
             self.check_reminders_once()
-            if self.stop_event.wait(CHECK_INTERVAL_S):
+            if stop.wait(CHECK_INTERVAL_S):
                 break
 
-    def _poll_loop(self):
+    def _poll_loop(self, stop):
         try:
             tok = load_token(self.settings())
             if tok:
@@ -395,28 +410,33 @@ class TelegramBridge:
                 self.last_ok_at = hub._now()
         except Exception as e:
             self.last_error = str(e)[:180]
-        offset = self._load_offset()
-        while not self.stop_event.is_set():
+        bot, offset = None, 0
+        while not stop.is_set():
             s = self.settings()
             if not s.get("telegram_enabled"):
-                if self.stop_event.wait(5):
+                if stop.wait(5):
                     break
                 continue
             allowed_chat = str(s.get("telegram_chat_id") or "").strip()
             try:
                 tok = load_token(s)
                 if not tok or not allowed_chat:
-                    self.stop_event.wait(15)
+                    stop.wait(15)
                     continue
+                if bot != tok.split(":")[0]:                # رقم البوت بس، والجزء السري مابيتكتبش
+                    bot = tok.split(":")[0]
+                    offset = self._load_offset(bot)
                 updates = _tg_call(tok, "getUpdates",
                                    {"offset": offset + 1 if offset else 0, "timeout": 15, "allowed_updates": ["message"]},
                                    timeout=25) or []
+                if stop.is_set():
+                    break                   # اتقفلت وهي مستنية. الرسايل دي هتوصل للتشغيلة الجديدة
                 for upd in updates:
                     uid = int(upd.get("update_id") or 0)
                     if uid <= offset:
                         continue
                     offset = uid
-                    self._save_offset(offset)
+                    self._save_offset(offset, bot)
                     msg = upd.get("message") or {}
                     chat_id = str((msg.get("chat") or {}).get("id") or "")
                     text = str(msg.get("text") or "").strip()
@@ -427,8 +447,10 @@ class TelegramBridge:
                         self.send_message(reply)
                 self.last_error = None
             except Exception as e:
+                if stop.is_set():
+                    break
                 self.last_error = str(e)[:180]
-                if self.stop_event.wait(5):
+                if stop.wait(5):
                     break
 
     def _stage_action(self, action, summary):

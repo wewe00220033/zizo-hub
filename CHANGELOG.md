@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.1 - 2026-12-27
+
+- **Telegram: a new bot answers again.** The number of the last message read was kept from the previous bot, so messages to a new bot could be ignored. It is now kept per bot.
+- **Telegram: one listener only.** Saving a token or the settings could leave the old listener running next to the new one, which caused HTTP 409 and could repeat reminders.
+- Telegram errors say what to do instead of showing only a number.
+- Telegram window: Enter sends the question to the local assistant, the answer names the model that wrote it, and a note says that it appears there only. The token field has the same size as the others.
+
 ## 1.12.0 - 2026-12-27
 
 - **Relations.** Link tasks, ideas, decisions, recipes and prompts: "blocked by", "came from", "solved by" or "related to". Both sides show the link in their details, and a click opens the other item. Archiving one side never breaks the other. A task made from an idea is linked to it without any work from you. Circles of "blocked by" are refused.

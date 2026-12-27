@@ -92,7 +92,7 @@ h2 { margin: 30px 0 11px; font-size: 17.5px; }
 .head .search { flex: 1 1 140px; max-width: 420px; }
 .search svg { position: absolute; inset-inline-start: 12px; top: 12px; color: var(--muted); }
 .search input[type="search"] { padding-inline-start: 41px; }
-input[type="text"], input[type="search"], input[type="number"], input[type="date"], select, textarea { width: 100%; min-height: 44px; padding: 7px 13px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+input[type="text"], input[type="password"], input[type="search"], input[type="number"], input[type="date"], select, textarea { width: 100%; min-height: 44px; padding: 7px 13px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 dialog input[type], dialog select, dialog textarea { border-color: var(--edge); background: var(--well); }
 option { background: var(--panel); }
 :is(input, select, textarea):hover { border-color: var(--muted); }
@@ -1407,14 +1407,16 @@ async function openTelegramModal() {
   }, "small risk");
   const askInput = h("input", { type: "text", placeholder: "جرّب تسأل المساعد المحلي (نص فقط)…", dir: "auto" });
   const askOut = h("div", { class: "meta tg-out", dir: "auto" });
-  const askBtn = btn("اسأل", async () => {
-    if (!askInput.value.trim()) return;
-    askOut.textContent = "بفكر…";
-    try { const r = await api("assistant/ask", { message: askInput.value }); askOut.textContent = (r.reply || "") + (r.route ? `\n— ${r.route}` : ""); }
-    catch (e) { askOut.textContent = e.message; }
-  }, "small start");
+  const ask = async () => {
+    if (!askInput.value.trim() || askBtn.disabled) return;
+    askBtn.disabled = true; askOut.textContent = "بعت سؤالك للموديل اللي على جهازك، ومستني رده…";
+    try { const r = await api("assistant/ask", { message: askInput.value }); askOut.textContent = (r.reply || "") + (r.route ? `\n— الرد من الموديل: ${r.route}` : ""); }
+    catch (e) { askOut.textContent = e.message; } finally { askBtn.disabled = false; }
+  };
+  const askBtn = btn("اسأل", ask, "small start");
+  onEnter(askInput, ask); onEnter(tokInput, () => saveTokBtn.click());
   const testBtn = btn("جرّب إرسال رسالة Telegram", async () => {
-    try { await api("telegram/test", {}); toast("اتبعّت رسالة الاختبار على Telegram"); }
+    try { await api("telegram/test", {}); toast(st.bot_username ? `اتبعتت. افتح محادثة @${st.bot_username} في Telegram` : "اتبعتت. افتح محادثة البوت في Telegram"); }
     catch (e) { toast(e.message); }
   }, "small ok");
   form("Telegram والمساعد المحلي", [
@@ -1428,7 +1430,7 @@ async function openTelegramModal() {
       h("div", { class: "acts tg-acts" }, saveTokBtn, st.has_token_file && clearTokBtn),
       h("div", { class: "meta hint" }, "البرنامج بيتأكد من التوكن عبر getMe قبل ما يبدّل القديم — لو غلط القديم يفضل شغال.")),
     h("div", { class: "acts tg-acts" }, testBtn),
-    h("div", { class: "part" }, h("h3", null, "تجربة المساعد المحلي"), h("div", { class: "adder" }, askInput, askBtn), askOut),
+    h("div", { class: "part" }, h("h3", null, "تجربة المساعد المحلي"), h("div", { class: "meta hint" }, "الرد بيظهر هنا بس، ومابيتبعتش على Telegram."), h("div", { class: "adder" }, askInput, askBtn), askOut),
   ], [["احفظ الإعدادات", async () => { await api("settings/telegram", { telegram_enabled: enTg.checked, assistant_enabled: enAi.checked, telegram_chat_id: chatInput.value.trim() }); toast("الإعدادات اتحفظت واتطبّقت"); openTelegramModal(); return false; }, "main"]], "اقفل");
 }
 async function syncTgDot() {
