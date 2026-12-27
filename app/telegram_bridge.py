@@ -518,7 +518,7 @@ class TelegramBridge:
                      for p in state["projects"][:25]]
             return "المشاريع:\n" + ("\n".join(lines) or "مفيش مشاريع لسه.")
         if low == "/next":
-            ready, doing, _ = hub.next_tasks(state["tasks"])
+            ready, doing, _ = hub.next_tasks(state["tasks"], state["blocked"])
             if not ready and not doing:
                 return "مفيش مهمة مفتوحة تتبدأ دلوقتي."
             t = ready[0] if ready else doing[0]

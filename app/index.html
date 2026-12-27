@@ -61,6 +61,7 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--raised); font: .9
 #quick svg { color: var(--accent-ink); }
 #quick:hover { border-color: var(--accent-ink); box-shadow: var(--shine), 0 10px 22px -14px var(--accent-low); }
 .side .foot { margin-top: auto; }
+.side .foot:not([hidden]) ~ .foot { margin-top: 0; }
 [data-theme="dark"] .moon, [data-theme="light"] .sun { display: none; }
 #more { display: none; }
 
@@ -447,6 +448,66 @@ details.rest { margin-top: 22px; color: var(--muted); }
 details.rest > summary { width: max-content; min-height: 34px; padding: 2px 6px; font-size: 16.5px; font-weight: 600; cursor: pointer; }
 details.rest > .list { margin-top: 8px; color: var(--text); }
 .more-hits { margin-top: 12px; }
+/* ---------- العلاقات ---------- */
+.tag.link { --ink: var(--doing); } .tag.link.blocked_by { --ink: var(--warn); } .tag.link.came_from { --ink: var(--deferred); } .tag.link.solved_by { --ink: var(--done); } .tag.link.related, .tag.link.merged_into { --ink: var(--muted); }
+.meta .linkish.stuck { color: var(--warn); font-weight: 600; }
+.rel li { align-items: center; }
+.rel .linkish { display: -webkit-box; overflow: hidden; color: var(--text); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.pick { flex: 0 1 34%; }
+.pair { display: grid; gap: 8px; margin: 8px 0; }
+.pair > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.pair .linkish { flex: 0 1 auto; color: var(--text); font-size: 16px; overflow-wrap: anywhere; }
+.pair .linkish > bdi { white-space: nowrap; }
+.rel.items { max-height: 340px; }
+.said { max-height: 40vh; margin-bottom: 14px; padding: 10px 14px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--well); overflow-wrap: anywhere; white-space: pre-wrap; }
+/* ---------- الخريطة ----------
+   الكروت زراير عادية فوق رسم SVG، فالكيبورد وقارئ الشاشة بيشتغلوا من غير حاجة زيادة */
+.map { position: relative; height: max(380px, calc(100vh - 235px)); overflow: auto; border: 1px solid var(--line); border-radius: 16px; background: var(--well); cursor: grab; }
+.map.drag { cursor: grabbing; user-select: none; }
+.map .paper { position: relative; margin: 0 auto; }
+.map svg.wires { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.wires path { fill: none; stroke: var(--wire); stroke-width: 2; }
+.wires marker path { fill: var(--wire); stroke: none; }
+.wires text { fill: var(--wire); font-size: 13px; text-anchor: middle; paint-order: stroke; stroke: var(--well); stroke-width: 5px; }
+.wire, .key { --wire: var(--muted); } .wire.blocked_by, .key.blocked_by { --wire: var(--warn); } .wire.came_from, .key.came_from { --wire: var(--deferred); } .wire.solved_by, .key.solved_by { --wire: var(--done); }
+.wire.blocked_by path { stroke-width: 3; } :is(g.wire, .key).came_from path { stroke-dasharray: 8 5; } :is(g.wire, .key).related path { stroke-dasharray: 2 5; } :is(g.wire, .key).merged_into path { stroke-dasharray: 10 4 2 4; }
+.wire.dim { opacity: .18; }
+.node { position: absolute; display: grid; align-content: center; gap: 1px; padding: 6px 12px; border: 1px solid var(--edge); border-inline-start: 4px solid var(--ink, var(--muted)); border-radius: 12px; background: var(--panel); box-shadow: var(--lift); text-align: start; line-height: 1.45; }
+.node:hover, .node:focus-visible { border-color: var(--accent-ink); z-index: 1; }
+.node small { display: flex; gap: 8px; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; }
+.node small b { color: var(--ink, var(--muted)); font-weight: 600; }
+.node .clamp { font-size: 14.5px; overflow-wrap: anywhere; }
+.node.old { border-style: dashed; border-inline-start-style: solid; background: color-mix(in srgb, var(--panel) 55%, var(--well)); color: var(--muted); }
+.node.dim { opacity: .3; }
+.keys { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 2px 0; color: var(--muted); font-size: 14px; }
+.key { display: inline-flex; align-items: center; gap: 7px; }
+.key svg { width: 34px; height: 8px; }
+.zoom { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
+.zoom output { min-width: 46px; text-align: center; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.bar select { width: 180px; }
+/* ---------- النافذة الصغيرة ---------- */
+body.small-win .side { display: none; }
+body.small-win .shell { display: block; min-height: 0; }
+body.small-win main { padding: 12px 12px 18px; }
+body.small-win h1 { font-size: 20px; flex: 1 1 0; }
+body.small-win .head { flex-wrap: nowrap; margin-bottom: 10px; gap: 6px; }
+body.small-win .quick { margin-bottom: 8px; }
+body.small-win h2 { margin: 16px 0 7px; font-size: 15.5px; }
+.small-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel); }
+.small-row, .small-row > div { min-width: 0; }
+.small-row > div { flex: 1; }
+.small-row .linkish { width: 100%; color: var(--text); text-decoration: none; line-height: 1.55; overflow-wrap: anywhere; }
+.small-row .linkish:hover { text-decoration: underline; }
+.small-row .meta { margin-top: 1px; font-size: 13.5px; }
+.small-row .tick { flex: none; margin-top: 1px; }
+.small-row .mini { margin: -3px 0; }
+@media (max-width: 760px) {
+  .map { height: calc(100vh - 250px); }
+  .bar select { width: 140px; }
+  .rel-part .adder { flex-wrap: wrap; }
+  .rel-part .adder input { flex: 1 1 100%; order: -1; }
+  .rel-part .pick { flex: 1; }
+}
 @media (max-width: 760px) {
   .shell { display: block; }
   .side { position: sticky; z-index: 3; height: auto; flex-direction: row; gap: 4px; padding: 7px 8px; border: 0; border-bottom: 1px solid var(--line); backdrop-filter: blur(18px); }
@@ -460,6 +521,7 @@ details.rest > .list { margin-top: 8px; color: var(--text); }
   #nav .nav > span { overflow: hidden; text-overflow: ellipsis; }
   #quick, #more { flex: none; justify-content: center; width: 46px; margin: 0; padding: 0; }
   #more { display: flex; order: 2; }
+  #theme { flex: none; gap: 0; font-size: 0; }      /* الأيقونة كفاية، والاسم في قايمة «المزيد» */
   main { padding: 14px 13px 80px; }
   .head, .quick, .bar { margin-bottom: 10px; }
   h1 { font-size: 23px; }
@@ -488,6 +550,11 @@ details.rest > .list { margin-top: 8px; color: var(--text); }
   .steps li, .items li { flex-wrap: wrap; }
   .steps li > div, .items li > div { flex: 1 1 60%; }
   .steps li small, .items li small { flex: 1 1 60%; order: 3; margin: -4px 0 2px; margin-inline-start: 33px; line-height: 1.5; }
+}
+@media (max-width: 460px) {        /* تلات أقسام مش هيكفوا بأساميهم: المفتوح باسمه، والباقي بالأيقونة والعدد */
+  #nav .nav[aria-selected="true"] { flex: none; }
+  #nav .nav:not([aria-selected="true"]) > svg { display: block; }
+  #nav .nav:not([aria-selected="true"]) > span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 }
 /* اللي قافل الحركة من إعدادات Windows: كل حاجة بتظهر مكانها على طول */
 @media (prefers-reduced-motion: reduce) {
@@ -535,6 +602,10 @@ details.rest > .list { margin-top: 8px; color: var(--text); }
   <symbol id="i-dots" viewBox="0 0 24 24"><path d="M6 12v.1M12 12v.1M18 12v.1" stroke-width="3"/></symbol>
   <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11.500h-9L6.500 20v-3.500H4z"/></symbol>
   <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 15V4M8 7.500L12 3.700l4 3.800M5 13v6.500h14V13"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M15 4h5v5h-5zM4 9.500h5v5H4zM15 15h5v5h-5zM9 12h3M15 6.500h-3v11h3"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.700.300l3-3a4 4 0 00-5.700-5.700l-1.300 1.300M14 10a4 4 0 00-5.700-.300l-3 3a4 4 0 005.700 5.700l1.300-1.300"/></symbol>
+  <symbol id="i-window" viewBox="0 0 24 24"><path d="M3.500 5h17v14h-17zM12.500 12.500h8V19h-8z"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="i-z" viewBox="0 0 24 24"><path d="M6.5 7h11l-11 10h11"/></symbol>
 </svg>
 
@@ -543,8 +614,9 @@ details.rest > .list { margin-top: 8px; color: var(--text); }
     <div class="brand"><span><svg class="i"><use href="#i-z"/></svg></span>Zizo Hub</div>
     <button class="nav" id="quick" type="button" title="إضافة سريعة (Ctrl+K)" aria-label="إضافة سريعة"><svg class="i"><use href="#i-bolt"/></svg><span>إضافة سريعة</span><span class="kbd">Ctrl K</span></button>
     <div role="tablist" aria-label="الأقسام" aria-orientation="vertical" id="nav"></div>
+    <button class="nav foot" id="small" type="button" title="نافذة صغيرة فوق البرامج" hidden><svg class="i"><use href="#i-window"/></svg>النافذة الصغيرة</button>
     <button class="nav foot" id="tg-btn" type="button" title="Telegram والمساعد المحلي"><span class="tg-dot" id="tg-dot"></span>Telegram والمساعد</button>
-    <button class="nav" id="theme" type="button"><svg class="i sun"><use href="#i-sun"/></svg><svg class="i moon"><use href="#i-moon"/></svg>فاتح / غامق</button>
+    <button class="nav" id="theme" type="button" title="فاتح / غامق"><svg class="i sun"><use href="#i-sun"/></svg><svg class="i moon"><use href="#i-moon"/></svg>فاتح / غامق</button>
     <button class="nav" id="more" type="button" aria-haspopup="menu" title="المزيد" aria-label="المزيد"><svg class="i"><use href="#i-more"/></svg><span>المزيد</span></button>
   </div>
   <main>
@@ -562,8 +634,8 @@ details.rest > .list { margin-top: 8px; color: var(--text); }
 const $ = (id) => document.getElementById(id);
 /* «الذاكرة والقرارات» بتبقى «الذاكرة» لما النافذة تضيق */
 const short = (label) => { const [a, b] = label.split(/(?= وال)/); return h("span", null, a, b && h("span", { class: "wide" }, b)); };
-const TABS = [["tasks", "المهام"], ["ideas", "الأفكار"], ["projects", "المشاريع"], ["memory", "الذاكرة والقرارات"], ["recipe", "الوصفات"], ["prompts", "Prompts"], ["folder", "المسارات والأدوات"], ["report", "تقرير المراجعة"]];
-const F = { tasks: { q: "", s: "open", project: "all", app: "all", section: "all", type: "all" }, ideas: { q: "", s: "open" }, projects: { q: "", app: "all" }, memory: { q: "", s: "live", c: "all" }, recipe: { q: "", s: "live" }, prompts: { q: "", s: "live", p: "all", t: "" }, folder: { q: "", s: "all" } };
+const TABS = [["tasks", "المهام"], ["ideas", "الأفكار"], ["projects", "المشاريع"], ["map", "العلاقات والخريطة"], ["memory", "الذاكرة والقرارات"], ["recipe", "الوصفات"], ["prompts", "Prompts"], ["folder", "المسارات والأدوات"], ["report", "تقرير المراجعة"]];
+const F = { tasks: { q: "", s: "open", project: "all", app: "all", section: "all", type: "all" }, ideas: { q: "", s: "open" }, projects: { q: "", app: "all" }, memory: { q: "", s: "live", c: "all" }, recipe: { q: "", s: "live" }, prompts: { q: "", s: "live", p: "all", t: "" }, folder: { q: "", s: "all" }, map: { q: "", s: "map", project: "all", hide: false } };
 const SYNC_MS = 3000, OPEN = new Map();          // OPEN: اللي المستخدم فتحه أو قفله بنفسه يفضل كده بعد التحديث
 let S = null, tab = "tasks", offline = false, busy = false, onData = null;
 
@@ -873,7 +945,7 @@ function slide() {
 new ResizeObserver(slide).observe($("nav"));
 $("more").addEventListener("click", (e) => {     // النافذة الضيقة: باقي الأقسام ظاهرين باسمهم، مش مستخبيين
   const c = S.report.counts, badge = { memory: c.pending_notes, report: c.stale };
-  openMenu(e.currentTarget, "المزيد", [...TABS.map(([id, label]) => [label, () => setTab(id), icon(id), id === tab, badge[id]]), ["الأقسام والأنواع", manageLists, icon("tag")], ["فاتح / غامق", () => $("theme").click(), icon(root.dataset.theme === "dark" ? "sun" : "moon")]]);
+  openMenu(e.currentTarget, "المزيد", [...TABS.map(([id, label]) => [label, () => setTab(id), icon(id), id === tab, badge[id]]), ["الأقسام والأنواع", manageLists, icon("tag")], !$("small").hidden && ["النافذة الصغيرة", () => setMini(true), icon("window")], ["فاتح / غامق", () => $("theme").click(), icon(root.dataset.theme === "dark" ? "sun" : "moon")]]);
 });
 $("nav").addEventListener("keydown", (e) => {
   const step = { ArrowDown: 1, ArrowLeft: 1, ArrowUp: -1, ArrowRight: -1 }[e.key];
@@ -919,7 +991,7 @@ const listOf = (rows, none) => rows.length ? h("div", { class: "list" }, rows) :
 function field(label, control) { return h("label", { class: "field" }, h("span", null, label), control); }
 const select = (map, value, attrs) => h("select", attrs, Object.entries(map).map(([v, l]) => h("option", { value: v, selected: v === value }, l)));
 const options = (map, value) => { const s = select(map, value); s.value = value; return s; };
-const dlgHead = (name) => h("div", { class: "dlg-head" }, h("h2", null, name), mini("اقفل", "x", () => $("dlg").close()));
+const dlgHead = (name) => h("div", { class: "dlg-head" }, TRAIL.length > 0 && mini("ارجع لـ " + TRAIL.at(-1), "back", () => openItem(TRAIL.pop())), h("h2", null, name), mini("اقفل", "x", () => $("dlg").close()));
 function form(name, fields, actions, cancel = "إلغاء") {
   const d = $("dlg"), err = h("p", { class: "err", role: "alert", hidden: true });
   const run = async (fn, b, stay) => {
@@ -934,7 +1006,7 @@ function form(name, fields, actions, cancel = "إلغاء") {
   (d.querySelector("textarea, input") || d).focus();
   return run;
 }
-$("dlg").addEventListener("close", () => { onData = null; });
+$("dlg").addEventListener("close", () => { if (!$("dlg").open) { onData = null; TRAIL.length = 0; } });      // الحدث بيوصل بعد القفل بلحظة، ونافذة تانية ممكن تكون اتفتحت
 const mini = (label, ic, fn) => h("button", { type: "button", class: "mini", title: label, "aria-label": label, onclick: fn }, icon(ic));
 const onEnter = (el, fn) => { el.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); fn(); } }); return el; };
 
@@ -1040,6 +1112,8 @@ function taskMenu(from, id) {
       t.due && ["من غير ميعاد", () => setTask(id, { due: null, due_time: null }, "الميعاد اتشال"), icon("x"), false]]),
     sub("القسم", "tag", () => [...sections.map((x) => [x.name, () => x.id === t.section || move("section", x.id, "اتنقلت لقسم " + x.name), icon("tag"), x.id === t.section]), sections.length && ["من غير قسم", () => t.section && move("section", "", "بقت من غير قسم"), icon("x"), !t.section],
       ["قسم جديد", () => askName("قسم جديد", "اسم القسم", "", async (v) => await act("list/add", { list: "sections", name: v }) && setTask(id, { section: S.sections[S.sections.length - 1].id }, "القسم اتعمل، والمهمة اتنقلت له")), icon("plus"), false]]),
+    ["اربطها ببند تاني", () => { openItem(id); toLinks(); }, icon("link")],
+    linksOf(id).length > 0 && ["شوفها على الخريطة", () => showOnMap(id), icon("map")],
     sub("صدّر", "export", () => [["انسخ المهمة كلها", () => exportTask(t, false), icon("copy")], ["احفظها في ملف", () => exportTask(t, true), icon("file")]]),
     t.archived_at ? ["رجّعها من الأرشيف", () => setTask(id, { archived: false }, "رجعت لمكانها"), icon("back")]
       : ["أرشفها (إخفاء من غير مسح)", async () => { if (await setTask(id, { archived: true })) toast(`${id} راحت الأرشيف، ومحفوظة هناك`, "رجّعها", () => setTask(id, { archived: false }, "رجعت لمكانها")); }, icon("archive"), null, 0, "risk"]]);
@@ -1055,7 +1129,7 @@ function taskRow(t, _i, _all, home) {               // home: جوه كارت ا�
     h("div", null, h("div", { class: "t", dir: "auto" }, prose(t.title)),
       h("div", { class: "meta" }, t.pinned && h("span", { class: "pin", title: "متثبتة فوق" }, icon("pin")), h("bdi", null, t.id),
         t.seq && p && h("span", { class: "tag seq", title: "ترتيب المهمة جوه المشروع (للعرض فقط — الرقم الأصلي " + t.id + ")" }, h("bdi", { dir: "auto" }, `${p.name} #${t.seq}`)),
-        t.archived_at && h("span", { class: "tag" }, "في الأرشيف"),
+        t.archived_at && h("span", { class: "tag" }, "في الأرشيف"), t.merged_into && h("span", null, "اتدمجت في ", h("bdi", null, t.merged_into)),
         t.state !== "open" && h("span", { class: "tag " + t.state }, L.state[t.state]),
         [["sections", t.section], ["types", t.type]].map(([k, id]) => listName(k, id) && h("span", { class: "tag", dir: "auto" }, listName(k, id))),
         t.priority && t.priority !== "medium" && h("span", { class: t.priority === "high" && !done ? "hi" : "lo" }, "أولوية " + (L.priority[t.priority] || t.priority)),
@@ -1064,6 +1138,7 @@ function taskRow(t, _i, _all, home) {               // home: جوه كارت ا�
         t.waiting_for && !done && h("span", null, "مستنية: ", h("bdi", null, prose(t.waiting_for))),
         t.created_by && !(t.app_saved && norm(t.created_by).replace(/[^a-z]/g, "").includes(norm(t.app).split(" ")[0])) && h("span", null, "سجّلها ", h("bdi", null, t.created_by)),
         t.inbox_id && h("span", null, "من الوارد")),
+      linkMeta(t.id),
       ((p && !home) || t.app_saved || chat) && h("div", { class: "meta" },
         p && !home && h("button", { type: "button", class: "linkish", title: "افتح المشروع", onclick: () => openProject(p.id) }, icon("projects"), h("bdi", { dir: "auto" }, prose(p.name))),
         t.app_saved && h("span", null, h("bdi", null, t.app)),
@@ -1123,6 +1198,7 @@ function editTask(id) {
     const t = taskOf(id);
     if (!t) return;
     if (t.rev !== seen) { seen = t.rev; if (past.open) history(); }
+    links.fill();
     if (JSON.stringify(read(t)) === JSON.stringify(read(base))) base = t; else note.hidden = false;
     const put = (li, tool) => { li.append(tool); return li; };
     for (const key of Object.keys(PARTS)) {
@@ -1134,22 +1210,90 @@ function editTask(id) {
         ...(gone.length ? [openable(k, `اتشالوا (${gone.length})`, h("ul", { class: "items" }, gone.map(line)))] : [])));
     }
   }
-  const save = () => {
+  const changes = () => {
     const body = pending(), remKeys = ["rem_on", "rem_every", "rem_max", "rem_quiet"];
     const val = (k) => k === "rem_on" ? box[k].checked : box[k].value;
     for (const k in was) if (!remKeys.includes(k) && val(k) !== was[k]) Object.assign(body, k === "state" ? STATE[val(k)] : { [k]: k === "target_count" ? (val(k) === "" ? null : Number(val(k))) : val(k) });
     if (remKeys.some((k) => val(k) !== was[k])) {
       body.remind = box.rem_on.checked ? { every_hours: Math.max(1, Number(box.rem_every.value || 4)), max_repeats: Math.max(0, Number(box.rem_max.value || 0)), sent_count: base.remind?.sent_count || 0, last_sent_at: base.remind?.last_sent_at || null, quiet_hours: box.rem_quiet.value.trim() || null, enabled: true } : null;
     }
-    return Object.keys(body).length ? send(body) : true;
+    return body;
   };
+  const save = () => { const body = changes(); return Object.keys(body).length ? send(body) : true; };
+  /* الضغط على بند مربوط بيبدّل النافذة، فاللي اتكتب ولسه ماتحفظش مايضيعش من غير ما نقول */
+  const links = linkPart(id, (fn) => run(fn, null, true), () => { if (Object.keys(changes()).length) throw new Error("فيه تعديل لسه ماتحفظش. دوس «احفظ» الأول، وبعدها افتح البند التاني"); });
   const remBox = h("details", { class: "ev", open: was.rem_on }, h("summary", null, "التذكير الدوري (Telegram)"),
     h("div", null, h("label", { class: "chk-line" }, box.rem_on, "فعّل التذكير للمهمة دي"),
       h("div", { class: "two wide" }, field("كل كام ساعة", box.rem_every), field("عدد التكرارات (0 = مفتوح)", box.rem_max), field("ساعات الهدوء", box.rem_quiet))));
   const run = form("مهمة " + id, [note, h("div", null, contextButton(id)), field("المهمة", box.title), h("div", { class: "two wide" }, field("الحالة", box.state), field("الأولوية", box.priority), field("القسم", box.section), field("النوع", box.type), field("الميعاد (اختياري)", box.due), field("وقت الميعاد (اختياري)", box.due_time), field("مستنية إيه (اختياري)", box.waiting_for), field("الهدف (لمهام التجميع)", box.target_count), field("المشروع", box.project), field("التطبيق", box.app), field("اسم المحادثة", box.session_title), field("Session ID", box.session_id),
     h("datalist", { id: "dl-projects" }, S.projects.map((x) => h("option", { value: x.name }))), h("datalist", { id: "dl-apps" }, S.apps.map((x) => h("option", { value: x })))), h("div", { class: "meta hint" }, times(base)),
-    remBox, field("الدليل: اتعملت إزاي، واتجرّبت إزاي", box.evidence), ...parts, past], [["احفظ", save, "main"]]);
+    remBox, field("الدليل: اتعملت إزاي، واتجرّبت إزاي", box.evidence), links.el, ...parts, past], [["احفظ", save, "main"]]);
   onData = fill; fill();
+}
+/* ---------- العلاقات ----------
+   متسجلة مرة واحدة، فكل بند بيقراها من ناحيته. اللي عليها auto البرنامج عارفها من البيانات نفسها، فمابتتشالش من هنا */
+const TRAIL = [], TYPES = { T: ["tasks", "مهمة", "tasks"], I: ["ideas", "فكرة", "ideas"], M: ["notes", "قرار", "memory"], R: ["recipes", "وصفة", "recipe"], PR: ["prompts", "برومبت", "prompts"] };
+const typeOf = (id) => TYPES[String(id).split("-")[0]];
+const itemOf = (id) => typeOf(id) && S[typeOf(id)[0]].find((x) => x.id === id);
+const nameOf = (x) => String(x.title || x.text || "").split("\n")[0];
+const linksOf = (id) => S.relations.filter((r) => r.from === id || r.to === id).map((r) => ({ r, label: S.relation_words[r.kind][+(r.to === id)], x: itemOf(r.to === id ? r.from : r.to) })).filter((l) => l.x);
+const stateTag = (x) => x.archived_at || x.state === "archived" ? h("span", { class: "tag" }, "في الأرشيف") : typeOf(x.id)[0] === "tasks" ? h("span", { class: "tag " + x.state }, S.labels.state[x.state])
+  : { pending: h("span", { class: "tag pending" }, "معلّقة"), approved: h("span", { class: "tag approved" }, "معتمدة"), task: h("span", { class: "tag" }, "بقت مهمة") }[x.state];
+const itemLink = (x, go) => h("button", { type: "button", class: "linkish", title: `افتح ${x.id}`, onclick: () => go(x.id) }, h("bdi", null, x.id), " · ", h("span", { dir: "auto" }, prose(nameOf(x))));
+const toLinks = () => $("dlg").querySelector(".rel-part")?.scrollIntoView({ block: "center" });
+/* سطر تحت البند: واقف على مين، وكام علاقة. من غير علاقات مابيظهرش */
+function linkMeta(id) {
+  const n = linksOf(id).length, stuck = S.blocked[id] || [], done = itemOf(id)?.status === "done";
+  return n > 0 && h("div", { class: "meta" },
+    !done && stuck.map((b) => h("button", { type: "button", class: "linkish stuck", title: `افتح ${b}: ${nameOf(itemOf(b))}`, onclick: () => openItem(b) }, icon("pause"), "واقفة على ", h("bdi", null, b))),
+    h("button", { type: "button", class: "linkish", "aria-label": `علاقات ${id}`, onclick: () => { openItem(id); toLinks(); } }, icon("link"), n === 1 ? "علاقة واحدة" : n === 2 ? "علاقتين" : `${n} ${n <= 10 ? "علاقات" : "علاقة"}`));
+}
+const linkBtn = (id) => mini(`تفاصيل ${id} وعلاقاته`, "link", () => openItem(id));
+function openItem(id, from) {
+  if (!itemOf(id)) return toast(`${id} مش موجود`);
+  if (from) TRAIL.push(from); else if (!$("dlg").open) TRAIL.length = 0;
+  if (id.startsWith("T-")) editTask(id); else viewItem(id);
+}
+/* جزء العلاقات جوه أي نافذة تفاصيل. guard بيوقف الفتح لو فيه كلام لسه ماتحفظش */
+function linkPart(id, run, guard = () => {}) {
+  const list = h("div"), words = S.relation_words, task = id.startsWith("T-"), can = (k, back) => k !== "blocked_by" || (back ? task || id.startsWith("M-") : task);
+  const kinds = Object.keys(words).filter((k) => k !== "merged_into"), kind = h("select", { class: "pick", "aria-label": "نوع العلاقة" },
+    [...kinds.filter((k) => can(k)).map((k) => [k, words[k][0]]), ...kinds.filter((k) => k !== "related" && can(k, true)).map((k) => ["~" + k, words[k][1]])].map(([v, l]) => h("option", { value: v, selected: v === "related" }, l)));
+  const other = h("input", { type: "text", list: "dl-items", placeholder: "رقم البند أو كلمة منه", "aria-label": "البند التاني", dir: "auto" }), all = h("datalist", { id: "dl-items" });
+  const go = (to) => run(() => { guard(); openItem(to, id); return false; });
+  const find = () => {
+    const text = other.value.trim(), exact = /^\s*((?:PR|[TIMR])-\d+)/i.exec(text)?.[1].toUpperCase();
+    if (exact && itemOf(exact)) return exact;
+    const got = choices().filter((x) => hit(text, x.id, nameOf(x)));
+    if (got.length === 1) return got[0].id;
+    throw new Error(got.length ? `فيه ${got.length} بند فيهم «${text}». اختار واحد من القايمة، أو اكتب رقمه` : `مفيش بند فيه «${text}»`);
+  };
+  const choices = () => Object.values(TYPES).flatMap(([k]) => S[k]).filter((x) => x.id !== id && !x.archived_at && x.state !== "archived");
+  const add = () => run(async () => {
+    if (!other.value.trim()) return other.focus();
+    const to = find(), back = kind.value[0] === "~", k = kind.value.replace("~", "");
+    if (await act("relation/add", { kind: k, from: back ? to : id, to: back ? id : to })) { other.value = ""; other.focus(); }
+  });
+  const fill = () => {
+    const rows = linksOf(id);
+    list.replaceChildren(h("h3", null, "العلاقات" + (rows.length ? ` (${rows.length})` : ""), rows.length > 0 && btn("على الخريطة", () => run(() => { guard(); $("dlg").close(); showOnMap(id); return false; }), "small ghost", "map")),
+      ...(rows.length ? [h("ul", { class: "items rel" }, rows.map(({ r, label, x }) => h("li", null, h("span", { class: "tag link " + r.kind }, label), h("div", null, itemLink(x, go)), stateTag(x),
+        r.auto ? null : mini(`فك العلاقة مع ${x.id}`, "x", () => run(() => act("relation/unlink", { id: r.id }))))))] : []));
+    all.replaceChildren(...choices().map((x) => h("option", { value: `${x.id} · ${nameOf(x).slice(0, 90)}` })));
+  };
+  return { fill, el: h("div", { class: "part rel-part" }, list, h("div", { class: "adder" }, kind, onEnter(other, add), all, btn("اربط", add, "", "link"))) };
+}
+/* تفاصيل فكرة أو قرار أو وصفة أو برومبت: الكلام كله وعلاقاته، والتعديل بنفس النموذج بتاع صفحته */
+function viewItem(id) {
+  const x = itemOf(id), [key, type] = typeOf(id), old = x.archived_at || x.state === "archived" || x.state === "task", ref = { id, rev: x.rev };
+  const edit = { ideas: () => ideaForm("تعديل " + id, x, (b) => act("idea/update", { ...ref, ...b }, "اتحفظت")), recipes: () => recipeForm("تعديل " + id, x, (b) => act("recipe/update", { ...ref, ...b }, "اتحفظت")),
+    prompts: () => promptForm("تعديل " + id, x, (b) => act("prompt/update", { ...ref, ...b }, "اتحفظ")), notes: () => noteForm("تعديل " + id, x, (b, ok) => act("note/update", { ...ref, ...b }, ok ? "اتحفظت واتعتمدت" : "اتحفظت معلّقة"), "احفظ واعتمد") }[key];
+  const text = key === "notes" ? x.text : key === "recipes" ? recipeText(x) : key === "prompts" ? x.text : x.note, part = linkPart(id, (fn) => run(fn, null, true));
+  const run = form(`${type} ${id}`, [key !== "notes" && h("h3", { dir: "auto" }, prose(x.title)), h("div", { class: "meta hint" }, stateTag(x), h("span", null, day(x.created_at)), x.task_id && taskOf(x.task_id) && itemLink(taskOf(x.task_id), (to) => openItem(to, id))),
+    text && h("div", { class: "said", dir: dirOf(text), tabindex: 0, role: "group", "aria-label": "النص" }, key === "prompts" ? text : prose(text)), part.el].filter(Boolean),
+    old ? [] : [["تعديل", () => { TRAIL.push(id); edit(); return false; }]], "اقفل");
+  $("dlg").querySelector(".dlg-head button").focus();
+  onData = part.fill; part.fill();
 }
 /* الأقسام والأنواع: يعملها المالك، والوكلاء يختاروا منها بس */
 function manageLists() {
@@ -1338,8 +1482,8 @@ function ideaRow(x) {
   return h("div", { class: "row plain" + (x.state === "open" ? "" : " is-done"), "data-id": x.id },
     h("div", null, h("div", { class: "t", dir: "auto" }, prose(x.title)), x.note && h("div", { class: "meta" }, h("span", { dir: "auto" }, prose(x.note))),
       h("div", { class: "meta" }, h("bdi", null, x.id), listName("sections", x.section) && h("span", { class: "tag", dir: "auto" }, listName("sections", x.section)), h("span", null, day(x.created_at)),
-        x.created_by && h("span", null, "اقترحها ", h("bdi", null, x.created_by)), x.task_id && h("span", null, "بقت المهمة ", h("bdi", null, x.task_id)))),
-    h("div", { class: "acts" }, x.state === "open" ? [btn("حوّلها لمهمة", () => toTask(x), "small ok", "tasks"),
+        x.created_by && h("span", null, "اقترحها ", h("bdi", null, x.created_by)), x.task_id && h("span", null, "بقت المهمة ", h("bdi", null, x.task_id))), linkMeta(x.id)),
+    h("div", { class: "acts" }, linkBtn(x.id), x.state === "open" ? [btn("حوّلها لمهمة", () => toTask(x), "small ok", "tasks"),
       btn("تعديل", () => ideaForm("تعديل " + x.id, x, (b) => act("idea/update", { ...ref, ...b }, "اتحفظت")), "small ghost", "edit"),
       btn("أرشف", () => act("idea/archive", ref, "راحت الأرشيف، ومحفوظة هناك"), "small risk", "archive")]
       : x.state === "task" ? taskOf(x.task_id) && btn("افتح المهمة", () => editTask(x.task_id), "small ghost", "detail") : btn("رجّعها", () => act("idea/restore", ref, "رجعت للأفكار"), "small", "back")));
@@ -1409,6 +1553,177 @@ function inboxBox() {
     S.inbox.length > 1 && btn("ضم الكل", () => merge(S.inbox.map((v) => v.id)), "small main")));
 }
 
+/* ---------- الخريطة ----------
+   العلاقات المتسجلة بس. كل مجموعة مربوطة ببعضها بتترسم شجرة من اليمين: أكتر بند عليه علاقات هو الأصل، واللي متصل بيه على شماله */
+const BOX = { w: 236, h: 80, gapX: 130, gapY: 14, pad: 24 }, MAP = { at: null, zoom: 1, x: null, y: 0 };
+const SVG = (tag, attrs, ...kids) => { const el = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v); el.append(...kids); return el; };
+const isOld = (x) => !!x.archived_at || ["archived", "tested", "untested", "done", "task"].includes(x.state);
+function mapGraph(f) {
+  const near = new Map(), links = S.relations.filter((r) => itemOf(r.from) && itemOf(r.to) && !(f.hide && (isOld(itemOf(r.from)) || isOld(itemOf(r.to)))));
+  const inProject = (id) => itemOf(id).project === f.project, used = f.project === "all" ? links : links.filter((r) => inProject(r.from) || inProject(r.to));
+  for (const r of used) for (const [a, b] of [[r.from, r.to], [r.to, r.from]]) near.set(a, (near.get(a) || new Set()).add(b));
+  const byLinks = [...near.keys()].sort((a, b) => near.get(b).size - near.get(a).size || a.localeCompare(b, "en", { numeric: true })), at = new Map(), tree = new Set();
+  let row = 0, depth = 0;
+  for (const root of byLinks) {                  // الأصل الأول، وبعده جيرانه بالعرض، فكل بند في أقرب مكان لأصله
+    if (at.has(root)) continue;
+    const kids = new Map([[root, []]]), queue = [root], level = new Map([[root, 0]]);
+    for (const id of queue) for (const n of [...near.get(id)].sort((a, b) => byLinks.indexOf(a) - byLinks.indexOf(b))) if (!level.has(n)) { level.set(n, level.get(id) + 1); kids.set(n, []); kids.get(id).push(n); queue.push(n); tree.add(id + "|" + n); }
+    const place = (id) => { const ys = kids.get(id).map(place), y = ys.length ? (ys[0] + ys.at(-1)) / 2 : row++; at.set(id, { col: level.get(id), y }); depth = Math.max(depth, level.get(id)); return y; };
+    place(root); row += .5;
+  }
+  const width = BOX.pad * 2 + (depth + 1) * BOX.w + depth * BOX.gapX, height = Math.max(BOX.h, BOX.pad * 2 + row * (BOX.h + BOX.gapY) - BOX.gapY);
+  for (const p of at.values()) { p.left = width - BOX.pad - BOX.w - p.col * (BOX.w + BOX.gapX); p.top = BOX.pad + p.y * (BOX.h + BOX.gapY); }
+  return { at, links: used, tree, width, height, hidden: S.relations.length - used.length };
+}
+function wire(r, g) {
+  const a = g.at.get(r.from), b = g.at.get(r.to), mid = BOX.h / 2, same = a.col === b.col, end = (p, other) => [same || p.col < other.col ? p.left : p.left + BOX.w, p.top + mid];
+  const [x1, y1] = end(a, b), [x2, y2] = end(b, a), pull = same ? 60 : Math.abs(x1 - x2) / 2, c1 = same || x1 > x2 ? x1 - pull : x1 + pull, c2 = same || x2 > x1 ? x2 - pull : x2 + pull;
+  const child = a.col > b.col ? [x1, y1] : [x2, y2], direct = g.tree.has(r.from + "|" + r.to) || g.tree.has(r.to + "|" + r.from), text = S.relation_words[r.kind][0];
+  const line = SVG("g", { class: "wire " + r.kind, "data-ends": r.from + "|" + r.to }, SVG("path", { d: `M${x1} ${y1} C${c1} ${y1} ${c2} ${y2} ${x2} ${y2}`, ...(r.kind !== "related" && { "marker-end": `url(#tip-${r.kind})` }) }));
+  if (direct) { const t = SVG("text", { x: child[0] + BOX.gapX * .42, y: child[1] - 7 }); t.textContent = text; line.append(t); }
+  return line;
+}
+function showOnMap(id) { Object.assign(F.map, { s: "map", project: "all", hide: false }); MAP.at = id; MAP.zoom = 1; setTab("map"); focusNode(id, true); }
+function focusNode(id, center) {
+  const el = $("body").querySelector(`[data-node="${CSS.escape(id)}"]`);
+  if (!el) return;
+  $("body").querySelectorAll(".node").forEach((n) => { n.tabIndex = n === el ? 0 : -1; });
+  MAP.at = id; el.focus({ preventScroll: true }); el.scrollIntoView({ block: center ? "center" : "nearest", inline: center ? "center" : "nearest" });
+}
+/* الأسهم بتروح لأقرب كارت في الاتجاه نفسه على الشاشة */
+function mapKeys(e, g) {
+  const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], zoom = { "+": 1.2, "=": 1.2, "-": 1 / 1.2, 0: 0 }[e.key];
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (zoom != null) { e.preventDefault(); return setZoom(zoom ? MAP.zoom * zoom : 1); }
+  if (e.key === "Home") { e.preventDefault(); return focusNode(g.at.keys().next().value); }
+  const id = e.target.dataset?.node, me = g.at.get(id);
+  if (!way || !me) return;
+  e.preventDefault();
+  let best = null, least = Infinity;
+  for (const [other, p] of g.at) {
+    const dx = p.left - me.left, dy = p.top - me.top, ahead = dx * way[0] + dy * way[1], side = Math.abs(way[0] ? dy : dx), far = ahead + side * 2.5;
+    if (other !== id && ahead > 1 && far < least) { least = far; best = other; }
+  }
+  if (best) focusNode(best);
+}
+function setZoom(z) {
+  MAP.zoom = Math.min(1.6, Math.max(.35, z));
+  const paper = $("body").querySelector(".paper"), out = $("body").querySelector(".zoom output");
+  if (paper) paper.style.zoom = MAP.zoom;
+  if (out) out.textContent = Math.round(MAP.zoom * 100) + "%";
+}
+function mapView(f) {
+  const g = mapGraph(f);
+  if (!g.at.size) return S.relations.length ? empty("مفيش علاقات هنا", "غيّر المشروع، أو اظهر اللي خلص.") : empty("مفيش علاقات لسه", "افتح أي مهمة، وانزل لجزء «العلاقات»، واربطها ببند تاني. الخريطة بترسم اللي إنت ربطته بس. أو شوف «الاقتراحات» فوق.");
+  if (!g.at.has(MAP.at)) MAP.at = g.at.keys().next().value;
+  const said = (id) => g.links.filter((r) => r.from === id || r.to === id).map((r) => `${S.relation_words[r.kind][+(r.to === id)]} ${r.to === id ? r.from : r.to}`).join("، ");
+  const light = (id) => { for (const el of paper.querySelectorAll(".node, .wire")) { const ends = (el.dataset.ends || "").split("|"); el.classList.toggle("dim", !!id && (el.dataset.node ? el.dataset.node !== id && !g.links.some((r) => [r.from, r.to].includes(id) && [r.from, r.to].includes(el.dataset.node)) : !ends.includes(id))); } };
+  const cards = [...g.at].map(([id, p]) => {
+    const x = itemOf(id), label = x.archived_at ? "في الأرشيف" : id.startsWith("T-") ? S.labels.state[x.state] : { pending: "معلّقة", approved: "معتمدة", archived: "في الأرشيف", task: "بقت مهمة" }[x.state];
+    const el = h("button", { type: "button", class: `node ${x.state || ""}` + (isOld(x) ? " old" : ""), "data-node": id, tabindex: id === MAP.at ? 0 : -1, title: nameOf(x), "aria-label": `${typeOf(id)[1]} ${id}: ${nameOf(x)}${label ? `، ${label}` : ""}. ${said(id)}`,
+      onclick: () => { MAP.at = id; openItem(id); }, onfocus: () => { MAP.at = id; }, onpointerenter: () => light(id), onpointerleave: () => light(null) },
+      h("small", null, h("bdi", null, id), h("span", null, typeOf(id)[1]), label && h("b", null, label)), h("span", { class: "clamp", dir: "auto" }, prose(nameOf(x))));
+    Object.assign(el.style, { left: p.left + "px", top: p.top + "px", width: BOX.w + "px", height: BOX.h + "px" });
+    return el;
+  });
+  const kinds = [...new Set(g.links.map((r) => r.kind))], svg = SVG("svg", { class: "wires", width: g.width, height: g.height, "aria-hidden": "true" },
+    SVG("defs", {}, ...kinds.map((k) => SVG("marker", { id: "tip-" + k, class: "wire " + k, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 9, markerHeight: 9, markerUnits: "userSpaceOnUse", orient: "auto" }, SVG("path", { d: "M0 0 10 5 0 10z" })))), ...g.links.map((r) => wire(r, g)));
+  const paper = h("div", { class: "paper" }, cards), box = h("div", { class: "map", role: "group", "aria-label": "خريطة العلاقات. الأسهم بتنقل بين البنود، وEnter يفتح", onkeydown: (e) => mapKeys(e, g), onscroll: () => { MAP.x = box.scrollLeft; MAP.y = box.scrollTop; } }, paper);
+  paper.prepend(svg); Object.assign(paper.style, { width: g.width + "px", height: g.height + "px", zoom: MAP.zoom });
+  box.addEventListener("pointerdown", (e) => {   // سحب الخريطة بالماوس من أي حتة فاضية
+    if (e.button || e.pointerType !== "mouse" || e.target.closest(".node") || e.offsetX > box.clientWidth) return;
+    const from = [e.clientX + box.scrollLeft, e.clientY + box.scrollTop], move = (m) => box.scrollTo(from[0] - m.clientX, from[1] - m.clientY), stop = () => { box.classList.remove("drag"); removeEventListener("pointermove", move); };
+    box.classList.add("drag"); addEventListener("pointermove", move); addEventListener("pointerup", stop, { once: true });
+  });
+  const had = document.activeElement?.dataset?.node, back = [MAP.x, MAP.y];
+  queueMicrotask(() => { if (back[0] != null) box.scrollTo(...back); if (had) focusNode(had); });      // التحديث الحي بيبني الرسم من جديد، والمكان بيفضل زي ما هو
+  return [box, h("div", { class: "keys" }, kinds.map((k) => h("span", { class: "key " + k }, SVG("svg", { viewBox: "0 0 34 8", "aria-hidden": "true" }, SVG("path", { d: "M1 4H33", fill: "none", stroke: "var(--wire)", "stroke-width": 2.5 })), S.relation_words[k][0])), h("span", null, `${g.at.size} بند · ${g.links.length} علاقة`))];
+}
+/* ---------- الاقتراحات ----------
+   البرنامج بيقارن الكلام على الجهاز ويقترح، والقرار ليك: ربط أو دمج أو بعدين أو لأ. اللي يتقال عليه لأ مابيرجعش */
+const HINTS = { items: [], later: [], more: 0, version: null, busy: false, error: "" };
+async function loadHints() {
+  if (HINTS.busy || HINTS.version === S.version) return;
+  const version = S.version; HINTS.busy = true;
+  try { Object.assign(HINTS, await api("suggest", {}), { version, error: "" }); } catch (e) { Object.assign(HINTS, { version, error: e.message }); }
+  HINTS.busy = false; if (tab === "map") render();
+}
+const WHY = { duplicate: ["غالباً مكررة", "untested"], similar: ["شبه بعض", "doing"], mention: ["واحدة اتذكرت في التانية", "deferred"] };
+function mergeForm(a, b) {
+  const later = (x) => [x.status === "done", x.state !== "doing", Number(x.id.split("-")[1])], [x, y] = [a, b].sort((m, n) => { const p = later(m), q = later(n), i = p.findIndex((v, k) => v !== q[k]); return p[i] - q[i]; });
+  const keep = options({ [x.id]: `${x.id} · ${nameOf(x).slice(0, 80)}`, [y.id]: `${y.id} · ${nameOf(y).slice(0, 80)}` }, x.id);
+  form(`دمج ${x.id} و${y.id}`, [field("مين اللي يفضل؟", keep), h("div", { class: "meta hint" }, "الفروع والروابط والملاحظات والدليل بتوع التاني هيتنقلوا للي هيفضل. والتاني نفسه بيروح الأرشيف كامل زي ما هو، وتقدر ترجّعه.")],
+    [["ادمج", async () => {
+      const k = itemOf(keep.value), d = itemOf(k.id === x.id ? y.id : x.id);
+      if (!await act("merge", { keep: k.id, drop: d.id, keep_rev: k.rev, drop_rev: d.rev })) return false;
+      setTimeout(() => toast(`${d.id} اتدمجت في ${k.id}`, "افتحها", () => openItem(k.id)));
+    }, "main"]]);
+}
+function hintRow(p, later) {
+  const a = itemOf(p.a), b = itemOf(p.b);
+  if (!a || !b) return null;                     // اتأرشف أو اتشال من لحظة
+  const W = S.relation_words, say = (state, msg) => act("suggest/decide", { a: p.a, b: p.b, state }, msg), tie = (kind, from, to) => act("relation/add", { kind, from, to }, "اتربطوا");
+  const both = p.a[0] === p.b[0] && /^[TI]-/.test(p.a) && typeOf(p.a) === typeOf(p.b), tasks = /^T-/.test(p.a) && /^T-/.test(p.b);
+  const ways = (e) => openMenu(e.currentTarget, "نوع العلاقة", [["مرتبطين ببعض", () => tie("related", p.a, p.b), icon("link")],
+    ...["blocked_by", "came_from", "solved_by"].filter((k) => k !== "blocked_by" || tasks).flatMap((k) => [[p.a, p.b], [p.b, p.a]].map(([m, n]) => [`${m} ${W[k][0]} ${n}`, () => tie(k, m, n), icon("link")]))]);
+  return h("div", { class: "row plain", "data-id": p.a + "|" + p.b }, h("div", null, h("div", { class: "meta" }, h("span", { class: "tag " + WHY[p.why][1] }, WHY[p.why][0])),
+    h("div", { class: "pair" }, [a, b].map((x) => h("div", null, itemLink(x, openItem), stateTag(x)))),
+    p.words.length > 0 && h("div", { class: "meta" }, "كلام مشترك: ", h("span", { dir: "auto" }, p.words.join("، ")))),
+    h("div", { class: "acts" }, both && p.why !== "mention" && btn("ادمجهم", () => mergeForm(a, b), p.why === "duplicate" ? "small ok" : "small ghost", "swap"),
+      h("button", { type: "button", class: "btn small" + (p.why === "duplicate" ? " ghost" : " start"), "aria-haspopup": "menu", onclick: ways }, icon("link"), "اربطهم"),
+      later ? btn("رجّعها للاقتراحات", () => say("open", "رجعت"), "small ghost", "back") : btn("بعدين", () => say("later", "اتأجلت، وهتلاقيها في «لبعدين»"), "small ghost", "clock"),
+      btn("لأ، ماتظهرش تاني", () => say("dismissed", "تمام، مش هتظهر تاني"), "small risk", "x")));
+}
+PAGES.map = {
+  head: () => [title("العلاقات والخريطة")],
+  body() {
+    const f = F.map, rows = f.s === "later" ? HINTS.later : HINTS.items, on = f.s === "map";
+    loadHints();
+    const used = new Set(S.relations.flatMap((r) => [r.from, r.to]).map((id) => itemOf(id)?.project).filter(Boolean)), list = S.projects.filter((p) => used.has(p.id));
+    if (f.project !== "all" && !used.has(f.project)) f.project = "all";
+    const pick = options({ all: "كل المشاريع", ...Object.fromEntries(list.map((p) => [p.id, p.name])) }, f.project);
+    pick.setAttribute("aria-label", "المشروع"); pick.addEventListener("change", () => { f.project = pick.value; MAP.x = null; render(); });
+    return [h("div", { class: "bar" }, chips("map", "s", [["map", "الخريطة", S.relations.length], ["hints", "الاقتراحات", HINTS.items.length + HINTS.more], ["later", "لبعدين", HINTS.later.length]]),
+      on && list.length > 1 && pick, on && h("button", { type: "button", class: "chip", "aria-pressed": String(f.hide), onclick: () => { f.hide = !f.hide; MAP.x = null; render(); } }, "من غير اللي خلص"),
+      on && S.relations.length > 0 && h("div", { class: "zoom" }, mini("صغّر", "minus", () => setZoom(MAP.zoom / 1.2)), h("output", null, Math.round(MAP.zoom * 100) + "%"), mini("كبّر", "plus", () => setZoom(MAP.zoom * 1.2)),
+        btn("الكل", () => { const b = $("body").querySelector(".map"), p = b?.firstChild; if (p) setZoom(Math.min(1, (b.clientWidth - 4) / parseFloat(p.style.width), (b.clientHeight - 4) / parseFloat(p.style.height))); }, "small ghost"))),
+      on ? mapView(f) : HINTS.error ? h("p", { class: "err" }, HINTS.error) : [
+        f.s === "hints" && rows.length > 0 && h("div", { class: "meta hint" }, "مقارنة كلام على جهازك، من غير AI ولا إنترنت. مفيش حاجة بتتغير غير لما تختار."),
+        listOf(rows.map((p) => hintRow(p, f.s === "later")).filter(Boolean), HINTS.version === null ? empty("بقارن…", "ثانية واحدة.") : f.s === "later" ? empty("مفيش حاجة لبعدين", "الاقتراح اللي تأجله هيستناك هنا.") : empty("مفيش اقتراحات", "مفيش مهام أو أفكار شبه بعض دلوقتي.")),
+        f.s === "hints" && HINTS.more > 0 && h("div", { class: "meta more-hits" }, `وفيه ${HINTS.more} كمان، هيظهروا لما تبتّ في دول`)]];
+  },
+};
+/* ---------- النافذة الصغيرة ----------
+   نفس النافذة ونفس الصفحة، بس صغيرة وفوق البرامج (app/desktop.py)، فمفيش برنامج تاني شغال. وهي مش قسم في القايمة */
+let bigTab = "tasks";
+function setMini(on, then) {
+  if (on === document.body.classList.contains("small-win")) return then?.();
+  if (on) { bigTab = tab; $("dlg").close(); }
+  document.body.classList.toggle("small-win", on);
+  Promise.resolve(window.pywebview?.api?.mini_window?.(on)).then(() => scrollTo(0, 0));       // المقاس بيتغير بعد الرسم، فالصفحة ممكن تقف في النص
+  const saved = bigTab; setTab(on ? "mini" : saved);
+  if (on) { try { sessionStorage.tab = saved; } catch { /* غير مهم */ } }
+  then?.();
+}
+PAGES.mini = {
+  head() {
+    const name = h("input", { type: "text", placeholder: "مهمة للنهارده…", "aria-label": "مهمة جديدة للنهارده", dir: "auto", maxlength: 500 });
+    const add = async () => { if (!name.value.trim()) return name.focus(); if (await act("task/add", { title: name.value, due: S.today }, "اتضافت للنهارده")) { name.value = ""; name.focus(); } };
+    onEnter(name, add);
+    return [title("النهارده", mini("فاتح / غامق", root.dataset.theme === "dark" ? "sun" : "moon", () => $("theme").click()), btn("النافذة الكبيرة", () => setMini(false), "small", "open")), h("div", { class: "quick" }, name, btn("أضف", add, "main", "plus"))];
+  },
+  body() {
+    const all = S.tasks.filter((t) => !t.archived_at && t.status !== "done"), due = all.filter(dueNow).sort(byDue), doing = all.filter((t) => t.state === "doing" && !dueNow(t)).sort(inOrder);
+    const line = (t) => h("div", { class: "small-row", "data-id": t.id },
+      ring(t.state, { type: "button", "data-key": t.id + "/state", "aria-haspopup": "menu", title: "غيّر الحالة", "aria-label": `حالة ${t.id}: ${S.labels.state[t.state]}`, onclick: (e) => pickState(e.currentTarget, t) }, "button"),
+      h("div", null, h("button", { type: "button", class: "linkish clamp", dir: "auto", title: "افتحها في النافذة الكبيرة", onclick: () => setMini(false, () => editTask(t.id)) }, prose(t.title)),
+        h("div", { class: "meta" }, h("bdi", null, t.id), t.priority === "high" && h("span", { class: "hi" }, "أولوية عالية"), t.due_in != null && h("span", { class: t.due_in < 0 ? "bad" : "warn" }, dueText(t.due_in, t.due_time)), (S.blocked[t.id] || []).length > 0 && h("span", { class: "warn" }, "واقفة على ", h("bdi", null, S.blocked[t.id].join("، "))))),
+      t.state === "doing" ? mini(`خلصت ${t.id}`, "check", () => finish(t.id)) : mini(`ابدأ ${t.id}`, "play", () => begin(t.id)));
+    return [due.length > 0 ? h("div", { class: "list" }, due.map(line)) : empty("مفيش حاجة ميعادها النهارده", "اكتب مهمة فوق، وهتتسجل بميعاد النهارده."),
+      doing.length > 0 && [h("h2", null, `شغال دلوقتي (${doing.length})`), h("div", { class: "list" }, doing.map(line))]];
+  },
+};
+
 /* ---------- الذاكرة ---------- */
 const trusted = (src) => S.trusted.includes(src);
 const RISK = "النص ده مش من كلامك المباشر. لو اعتمدته، الوكلاء هيعتبروه حقيقة عنك. راجعه كلمة كلمة الأول.";
@@ -1437,8 +1752,8 @@ function noteRow(n) {
         n.replaces && h("span", null, "بديل عن " + n.replaces),
         n.state === "archived" && h("span", null, n.replaced_by ? `اتبدلت بـ ${day(n.replaced_by)} في ${day(n.archived_at)}` : `اتأرشفت ${day(n.archived_at)}`),
         n.tampered && h("span", { class: "bad" }, "اتعدّلت من برّه التطبيق، فمحتاجة اعتمادك تاني")),
-      n.reason && h("div", { class: "meta" }, h("span", { dir: "auto" }, prose("السبب: " + n.reason)))),
-    h("div", { class: "acts" }, active ? [
+      n.reason && h("div", { class: "meta" }, h("span", { dir: "auto" }, prose("السبب: " + n.reason))), linkMeta(n.id)),
+    h("div", { class: "acts" }, linkBtn(n.id), active ? [
       n.state === "pending" && btn("اعتمد", () => approve(n), "small ok", "check"),
       btn("تعديل", () => noteForm("تعديل " + n.id, n, (b, ok) => act("note/update", { id: n.id, rev: n.rev, ...b }, ok ? "اتحفظت واتعتمدت" : "اتحفظت معلّقة"), "احفظ واعتمد"), "small ghost", "edit"),
       btn("استبدل", () => noteForm(`بديل عن ${n.id}`, n, (b, ok) => act("note/archive", { id: n.id, rev: n.rev, ...b }, ok ? "البديل اتعتمد، والقديم في الأرشيف" : "القديم في الأرشيف، والبديل مستني اعتمادك"), "اعتمد البديل"), "small ghost", "swap"),
@@ -1476,8 +1791,8 @@ PAGES.recipe = {
       const send = (a, msg) => act("recipe/" + a, { id: r.id, rev: r.rev }, msg);
       return h("div", { class: "row plain", "data-id": r.id }, h("div", null, h("div", { class: "t", dir: "auto" }, h("b", null, prose(r.title))),
         h("div", { class: "meta" }, h("span", { class: "tag" }, r.category), h("span", { class: r.last_verified ? "" : "warn" }, r.last_verified ? "آخر تأكيد " + day(r.last_verified) : "لسه ماتأكدتش إنها شغالة"), h("span", null, r.id)),
-        r.when_to_use && h("div", { class: "when", dir: "auto" }, h("b", null, "تُستخدم: "), prose(r.when_to_use)), h("ol", { class: "numbered" }, (r.steps || []).map((s) => h("li", { dir: "auto" }, prose(s))))),
-        h("div", { class: "acts" }, r.archived_at ? btn("رجّعها", () => send("restore", "رجعت"), "small", "back") : [
+        r.when_to_use && h("div", { class: "when", dir: "auto" }, h("b", null, "تُستخدم: "), prose(r.when_to_use)), h("ol", { class: "numbered" }, (r.steps || []).map((s) => h("li", { dir: "auto" }, prose(s)))), linkMeta(r.id)),
+        h("div", { class: "acts" }, linkBtn(r.id), r.archived_at ? btn("رجّعها", () => send("restore", "رجعت"), "small", "back") : [
           btn("انسخ للوكيل", () => copy(recipeText(r), "اتنسخت الوصفة"), "small", "copy"), btn("جرّبتها وشغالة", () => send("verify", "اتسجل تاريخ النهارده"), "small ghost", "check"),
           btn("تعديل", () => recipeForm("تعديل " + r.id, r, (b) => act("recipe/update", { id: r.id, rev: r.rev, ...b }, "اتحفظت")), "small ghost", "edit"), btn("أرشف", () => send("archive", "راحت الأرشيف، ومحفوظة هناك"), "small risk", "archive")]));
     });
@@ -1510,8 +1825,8 @@ PAGES.prompts = {
       const send = (a, msg) => act("prompt/" + a, { id: p.id, rev: p.rev }, msg);
       return h("div", { class: "row plain", "data-id": p.id }, h("div", null, h("div", { class: "t", dir: "auto" }, h("b", null, prose(p.title))),
         h("div", { class: "meta" }, h("span", null, p.id), (p.tags || []).map((x) => h("button", { type: "button", class: "linkish", title: "اعرض اللي عليه الوسم ده بس", "aria-pressed": String(f.t === x), onclick: () => { f.t = f.t === x ? "" : x; render(); } }, icon("tag"), h("bdi", null, x)))),
-        p.note && h("div", { class: "when", dir: "auto" }, prose(p.note)), h("div", { class: "prompt", tabindex: 0, role: "group", "aria-label": "نص البرومبت", dir: dirOf(p.text) }, p.text)),
-        h("div", { class: "acts" }, p.archived_at ? btn("رجّعه", () => send("restore", "رجع"), "small", "back") : [
+        p.note && h("div", { class: "when", dir: "auto" }, prose(p.note)), h("div", { class: "prompt", tabindex: 0, role: "group", "aria-label": "نص البرومبت", dir: dirOf(p.text) }, p.text), linkMeta(p.id)),
+        h("div", { class: "acts" }, linkBtn(p.id), p.archived_at ? btn("رجّعه", () => send("restore", "رجع"), "small", "back") : [
           btn("انسخ", () => copy(p.text, "البرومبت اتنسخ"), "small", "copy"),
           btn("تعديل", () => promptForm("تعديل " + p.id, p, (b) => act("prompt/update", { id: p.id, rev: p.rev, ...b }, "اتحفظ")), "small ghost", "edit"), btn("أرشف", () => send("archive", "راح الأرشيف، ومحفوظ هناك"), "small risk", "archive")]));
     };
@@ -1627,6 +1942,9 @@ $("theme").addEventListener("click", () => {
 const paintBar = () => window.pywebview?.api?.paint_bar?.(root.dataset.theme === "dark");
 addEventListener("pywebviewready", paintBar);
 $("quick").addEventListener("click", quick);
+$("small").addEventListener("click", () => setMini(true));
+const canShrink = () => { $("small").hidden = !window.pywebview?.api?.mini_window; };      // المتصفح مايقدرش يثبّت نافذة فوق البرامج
+addEventListener("pywebviewready", canShrink);
 document.addEventListener("keydown", (e) => {      // code لا key: على الكيبورد العربي نفس الزرار بيكتب «ن»
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === "KeyK") { e.preventDefault(); quick(); }
 });

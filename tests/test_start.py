@@ -90,7 +90,8 @@ class Examples(Temp):
         state = hub.build_state(hub.open_store(root))
         self.assertEqual(state["errors"], [])
         self.assertEqual([n["state"] for n in state["notes"]], ["approved", "approved", "pending"])
-        self.assertEqual((len(state["tasks"]), len(state["recipes"]), len(state["prompts"]), len(state["inbox"])), (7, 1, 1, 1))
+        self.assertEqual((len(state["tasks"]), len(state["recipes"]), len(state["prompts"]), len(state["ideas"]), len(state["inbox"])), (10, 1, 3, 3, 1))
+        self.assertEqual((len(state["relations"]), state["blocked"]), (8, {"T-10": ["T-01"]}))
 
 
 class DataDir(Temp):
@@ -172,6 +173,30 @@ class Window(Base):
             desktop.show("http://127.0.0.1:1/")
         self.assertIs(fake.create_window.call_args.kwargs["maximized"], True)
         fake.start.assert_called_once()
+
+    def test_small_window_stays_on_top_then_comes_back_as_it_was(self):
+        """نفس النافذة: صغيرة وفوق البرامج، وترجع بمكانها وحالتها. والنافذة هنا وهمية."""
+        class State:
+            Normal, Maximized = "Normal", "Maximized"
+        area = mock.Mock(Right=1920, Bottom=1040)
+        forms = mock.MagicMock(FormWindowState=State)
+        forms.Screen.FromControl.return_value.WorkingArea = area
+        drawing = mock.MagicMock(Rectangle=lambda *a: a, Size=lambda *a: a)
+        form = mock.Mock(_scale=1.0, TopMost=False, WindowState="Maximized", RestoreBounds=(10, 20, 1180, 820), Bounds=(0, 0, 1920, 1040), Invoke=lambda go: go())
+        fake = mock.MagicMock(settings={})
+        fake.create_window.return_value.native = form
+        with mock.patch.dict(sys.modules, {"webview": fake, "System": mock.MagicMock(Action=lambda f: f), "System.Drawing": drawing, "System.Windows": mock.MagicMock(), "System.Windows.Forms": forms}):
+            desktop.show("http://127.0.0.1:1/")
+            small = next(f for f in fake.create_window.return_value.expose.call_args.args if f.__name__ == "mini_window")
+            small(True)
+            self.assertEqual((form.TopMost, form.MaximizeBox, form.WindowState), (True, False, "Normal"))
+            self.assertEqual(form.Bounds, (1920 - 380 - 16, 1040 - 560 - 16, 380, 560))
+            form.Bounds = (50, 60, 400, 500)                 # المالك حرّكها
+            small(False)
+            self.assertEqual((form.TopMost, form.MaximizeBox, form.WindowState, form.Bounds), (False, True, "Maximized", (10, 20, 1180, 820)))
+            small(False)                                     # نداء مكرر مابيعملش حاجة
+            small(True)
+            self.assertEqual(form.Bounds, (50, 60, 400, 500))
 
     def test_no_window_library_is_loaded_before_it_is_needed(self):
         code = "import sys; sys.path.insert(0, sys.argv[1]); import desktop; print('webview' in sys.modules)"

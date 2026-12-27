@@ -32,7 +32,7 @@ from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import PureWindowsPath
 
-VERSION = "1.11.1"
+VERSION = "1.12.0"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 PROGRAM_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else APP_DIR
 APP_ID = "zizo-hub"
@@ -45,7 +45,7 @@ SYNC_FULL_S = 30               # حتى لو الملفات ثابتة: مسار
 
 LOCK_FILE, LOG_FILE = ".hub.lock", "hub.log"
 INBOX_FILE = "inbox.md"         # يتغيّر من settings.json في مجلد البيانات: {"inbox": "اسم.md"}
-WRITABLE = ("tasks.json", "memory_notes.json", "recipes.json", "paths.json", "resume_state.json", "ideas.json", "prompts.json", "settings.json")
+WRITABLE = ("tasks.json", "memory_notes.json", "recipes.json", "paths.json", "resume_state.json", "ideas.json", "prompts.json", "relations.json", "settings.json")
 EMPTY = {                       # ملفات اختيارية. tasks.json ليس منها: غيابه خطأ، لا قائمة فاضية
     "memory_notes.json": {"schema_version": 1, "notes": []},
     "recipes.json": {"schema_version": 1, "recipes": []},
@@ -53,6 +53,7 @@ EMPTY = {                       # ملفات اختيارية. tasks.json ليس
     "references.json": {"schema_version": 1, "references": []},
     "ideas.json": {"schema_version": 1, "ideas": []},
     "prompts.json": {"schema_version": 1, "prompts": []},
+    "relations.json": {"schema_version": 1, "relations": []},
     "settings.json": {},
 }
 
@@ -474,8 +475,9 @@ def due_days(task):
     return None if past is None else -past
 
 
-def next_tasks(tasks):
-    """المهام اللي ينفع تتبدأ دلوقتي بالترتيب: الأعلى أولوية، وبعدها الأقدم. الشغالة واللي مستنية حاجة بيرجعوا لوحدهم."""
+def next_tasks(tasks, blocked=None):
+    """المهام اللي ينفع تتبدأ دلوقتي بالترتيب: الأعلى أولوية، وبعدها الأقدم. الشغالة، واللي مستنية حاجة أو واقفة على مهمة تانية (blocked)، بيرجعوا لوحدهم."""
+    blocked = blocked or {}
     rank, live = list(PRIORITY), [t for t in tasks if t.get("status") == "open" and not t.get("archived_at")]
 
     def order(t):
@@ -484,7 +486,7 @@ def next_tasks(tasks):
         return rank.index(t["priority"]) if t.get("priority") in rank else len(rank), since.group(0) if since else "", int(number.group(0)) if number else 0
     live.sort(key=order)
     doing = [t for t in live if task_state(t) == "doing"]
-    waiting = [t for t in live if t not in doing and t.get("waiting_for")]
+    waiting = [t for t in live if t not in doing and (t.get("waiting_for") or blocked.get(t.get("id")))]
     return [t for t in live if t not in doing and t not in waiting], doing, waiting
 
 
@@ -735,6 +737,8 @@ def _task_fields(store, doc, task, body):
         new["pinned"] = _flag(body["pinned"], "التثبيت") or None
     if "archived" in body:               # الأرشفة بتخفيها من القوايم والعدّ، ومكانها في الملف زي ما هو
         new["archived_at"] = (task.get("archived_at") or _now()) if _flag(body["archived"], "الأرشفة") else None
+        if not body["archived"]:
+            new["merged_into"] = None    # رجعت لوحدها، وعلاقاتها بترجعلها
     for field, key in TASK_LISTS.items():
         if field in body:
             value = body[field] or None
@@ -1136,6 +1140,7 @@ def _idea_archive(archived):
                 x["archived_at"] = _now()
             else:
                 x.pop("archived_at")
+                x.pop("merged_into", None)
             return [(x["id"], before, _copy(x))]
         store.change("ideas.json", "idea_archive" if archived else "idea_restore", fn)
     return run
@@ -1255,7 +1260,259 @@ def _path_archive(archived):
     return run
 
 
+# ======================================================================
+# العلاقات: ربط بين أي بندين. محفوظة مرة واحدة في relations.json، فبتظهر من الناحيتين لوحدها، والبنود نفسها مابتتغيرش
+# ======================================================================
+KINDS = {"T": ("tasks.json", "tasks", "مهمة"), "I": ("ideas.json", "ideas", "فكرة"), "M": ("memory_notes.json", "notes", "قرار"),
+         "R": ("recipes.json", "recipes", "وصفة"), "PR": ("prompts.json", "prompts", "برومبت")}
+RELATIONS = {"blocked_by": ("واقفة على", "موقّفة"), "came_from": ("جت من", "طلع منها"), "solved_by": ("اتحلت بـ", "حلّت"), "related": ("مرتبطة بـ", "مرتبطة بـ")}
+MERGED = {"merged_into": ("اتدمجت في", "اتدمجت فيها")}       # بتتحسب من البند نفسه، ومابتتسجلش بالإيد
+_IDEA_LABEL = {"open": "فكرة", "task": "بقت مهمة"}
+_NOTE_LABEL = {"pending": "معلّقة", "approved": "معتمدة"}
+
+
+def relation_items(docs):
+    """كل البنود اللي ينفع تتربط: الرقم ➔ نوعه واسمه وحالته. settled: مابقاش يوقّف حد (المهمة خلصت، أو القرار اتعتمد، أو البند في الأرشيف)."""
+    out = {}
+    for prefix, (_, key, kind) in KINDS.items():
+        for x in docs.get(key) or []:
+            i = x.get("id")
+            if not isinstance(i, str) or not re.fullmatch(prefix + r"-\d+", i) or i in out:
+                continue
+            state = task_state(x) if key == "tasks" else idea_state(x) if key == "ideas" else note_status(x) if key == "notes" else "open"
+            archived = bool(x.get("archived_at")) or state == "archived"
+            label = "في الأرشيف" if archived else (TASK_STATE if key == "tasks" else _IDEA_LABEL if key == "ideas" else _NOTE_LABEL if key == "notes" else {}).get(state)
+            into = x.get("merged_into")
+            out[i] = {"id": i, "kind": kind, "title": _short(x.get("title") or x.get("text") or "", 160), "state": state, "label": label, "archived": archived,
+                      "settled": archived or (state not in ("open", "doing", "deferred", "missed") if key == "tasks" else state == "approved" if key == "notes" else True),
+                      "into": into if archived and isinstance(into, str) else None, "born": x.get("idea_id") if key == "tasks" else None, "became": x.get("task_id") if key == "ideas" else None}
+    return out
+
+
+def _survivor(items, i):
+    """البند المدموج علاقاته بتروح للي اندمج فيه، من غير ما نكتب فوقها. فلو رجع من الأرشيف بترجعله."""
+    seen = set()
+    while i not in seen and (into := (items.get(i) or {}).get("into")) in items:
+        seen.add(i)
+        i = into
+    return i
+
+
+def live_relations(doc, items):
+    """العلاقات الظاهرة: المتسجلة، ومعاها اللي البيانات بتقوله أصلاً (مهمة طلعت من فكرة، أو بند اندمج في بند). اللي طرفها مش موجود مابتظهرش."""
+    rows = [r for r in _items(doc, "relations", "relations.json") if not r.get("removed_at") and r.get("kind") in RELATIONS and isinstance(r.get("from"), str) and isinstance(r.get("to"), str)]
+    rows += [{"kind": "came_from", "from": x["id"], "to": x["born"]} for x in items.values() if x["born"]]
+    rows += [{"kind": "came_from", "from": x["became"], "to": x["id"]} for x in items.values() if x["became"]]
+    out, seen = [], set()
+    for r in rows:
+        a, b = _survivor(items, r.get("from")), _survivor(items, r.get("to"))
+        pair = (r["kind"], *(sorted((str(a), str(b))) if r["kind"] == "related" else (a, b)))
+        if a in items and b in items and a != b and pair not in seen:
+            seen.add(pair)
+            out.append({**{k: r[k] for k in ("id", "kind", "at", "by") if r.get(k)}, "from": a, "to": b, **({} if r.get("id") else {"auto": True})})
+    return out + [{"kind": "merged_into", "from": x["id"], "to": x["into"], "auto": True} for x in items.values() if x["into"] in items]
+
+
+def blockers(relations, items):
+    """المهمة ➔ اللي لسه موقّفها. بتتحسب كل مرة، فأول ما المهمة التانية تخلص دي بتبقى جاهزة لوحدها."""
+    out = {}
+    for r in relations:
+        if r["kind"] == "blocked_by" and not items[r["to"]]["settled"]:
+            out.setdefault(r["from"], []).append(r["to"])
+    return out
+
+
+def relation_view(store):
+    """(البنود، العلاقات، مين واقف على مين). أي ملف تالف = خطأ واضح، وإلا next_task يبدأ مهمة واقفة وهو مش عارف."""
+    items = relation_items({key: _items(store._read(name)[0], key, name) for name, key, _ in KINDS.values()})
+    relations = live_relations(store._read("relations.json")[0], items)
+    return items, relations, blockers(relations, items)
+
+
+def relations_of(i, relations, items):
+    """علاقات بند واحد من ناحيته هو: [(الكلام، البند التاني، العلاقة)]"""
+    words = {**RELATIONS, **MERGED}
+    return [(words[r["kind"]][r["to"] == i], items[r["from"] if r["to"] == i else r["to"]], r) for r in relations if i in (r["from"], r["to"])]
+
+
+def _relation_line(label, x):
+    return f"{label}: {x['id']} · {x['title']}" + (f" ({x['label']})" if x["label"] else "")
+
+
+def _two_items(items, a, b):
+    for i in (a, b):
+        if not isinstance(i, str) or i not in items:
+            raise HubError(f"{i if isinstance(i, str) else 'البند'} مش موجود", 404)
+        if items[i]["archived"]:
+            raise HubError(f"{i} في الأرشيف. رجّعه الأول", 409)
+    if a == b:
+        raise HubError("ماينفعش تربط البند بنفسه")
+
+
+def relation_add(store, body):
+    kind, a, b = _choice(body.get("kind"), RELATIONS, "نوع العلاقة"), body.get("from"), body.get("to")
+
+    def fn(doc):
+        items, relations, _ = relation_view(store)
+        _two_items(items, a, b)
+        if kind == "blocked_by":
+            if items[a]["kind"] != "مهمة" or items[b]["kind"] not in ("مهمة", "قرار"):
+                raise HubError("«واقفة على» بتبقى من مهمة لمهمة تانية، أو لقرار مستني اعتمادك")
+            ahead, seen = [b], set()             # أ واقفة على ب، وب واقفة على أ: الاتنين مش هيبدأوا أبداً
+            while ahead:
+                i = ahead.pop()
+                if i == a:
+                    raise HubError(f"{b} نفسها واقفة على {a}، فالاتنين هيستنوا بعض", 409)
+                if i not in seen:
+                    seen.add(i)
+                    ahead += [r["to"] for r in relations if r["kind"] == "blocked_by" and r["from"] == i]
+        if any(r["kind"] == kind and {r["from"], r["to"]} == {a, b} for r in relations):
+            raise HubError("العلاقة دي متسجلة قبل كده", 409)
+        rows = _items(doc, "relations", "relations.json")
+        row = {"id": _next_id(rows, "L", 1), "from": a, "to": b, "kind": kind, "at": _now(), **({"by": store.by} if store.by else {})}
+        rows.append(row)
+        return [(row["id"], None, _copy(row))]
+    return store.change("relations.json", "relation_add", fn)[0][2]
+
+
+def relation_unlink(store, body):
+    """بتختفي من القدام وتفضل في الملف. الوكيل يشيل اللي وكيل عمله بس، وربط المالك يشيله المالك."""
+    def fn(doc):
+        row = next((r for r in _items(doc, "relations", "relations.json") if r.get("id") == body.get("id") and not r.get("removed_at")), None)
+        if row is None:
+            raise HubError("العلاقة مش موجودة", 404)
+        if store.by and not row.get("by"):
+            raise HubError("العلاقة دي المالك عملها، فهو اللي يشيلها من التطبيق", 403)
+        before = _copy(row)
+        row["removed_at"] = _now()
+        return [(row["id"], before, _copy(row))]
+    store.change("relations.json", "relation_unlink", fn)
+
+
+# ======================================================================
+# الاقتراحات: suggest.py يقارن الكلمات، وهنا القرار. المرفوض مايرجعش أبداً
+# ======================================================================
+SUGGEST_LIMIT = 15             # من كل نوع. اللي بعدهم بيظهروا لما دول يتبتّ فيهم
+DECISIONS = ("dismissed", "later", "open")
+
+
+def _pair(a, b):
+    return "|".join(sorted((str(a), str(b))))
+
+
+def suggestions(store, body=None):
+    """المهام والأفكار المتشابهة، واللي اتذكرت جوه كلام بعض. بتتحسب لما تتطلب بس. اللي متربط، أو اتربط واتفك، أو اترفض: مابيظهرش."""
+    import suggest
+    items, relations, _ = relation_view(store)
+    doc = store._read("relations.json")[0]
+    said = {d.get("id"): d.get("state") for d in _items(doc, "decisions", "relations.json")} if "decisions" in doc else {}
+    skip = {k for k, state in said.items() if state == "dismissed"} | {_pair(r["from"], r["to"]) for r in relations}
+    skip |= {_pair(r.get("from"), r.get("to")) for r in _items(doc, "relations", "relations.json")}
+    docs, written = [], {}
+    for key in ("tasks", "ideas"):
+        for x in _items(store._read(key + ".json")[0], key, key + ".json"):
+            it = items.get(x.get("id"))
+            if it and not it["archived"] and it["state"] != "task":
+                body_text = [x.get("title"), x.get("note"), x.get("evidence"), x.get("waiting_for"), *(y.get("text") for k in ("steps", "notes") for y in task_items(x, k))]
+                written[it["id"]] = {norm(w): w for w in re.findall(r"(?:[^\W_]|[\u064b-\u0652\u0640])+", str(x.get("title") or ""))}
+                docs.append({"id": it["id"], "title": norm(x.get("title") or ""), "body": "\n".join(str(t) for t in body_text if t), "live": it["state"] in ("open", "doing", "deferred", "missed")})
+    found = [p for p in suggest.pairs(docs, [i for i, x in items.items() if not x["archived"]]) if _pair(p["a"], p["b"]) not in skip]
+    for p in found:                              # المقارنة بالكلام بعد التوحيد، والعرض زي ما اتكتب: «مراجعة» مش «مراجعه»
+        p["words"] = [written[p["a"]].get(w, w) for w in p["words"]]
+    later = [p for p in found if said.get(_pair(p["a"], p["b"])) == "later"]
+    now = [p for p in found if p not in later]
+    shown = [p for why in ("duplicate", "similar", "mention") for p in [x for x in now if x["why"] == why][:SUGGEST_LIMIT]]
+    return {"items": shown, "later": later, "more": len(now) - len(shown)}
+
+
+def suggest_decide(store, body):
+    a, b, state = body.get("a"), body.get("b"), _choice(body.get("state"), DECISIONS, "القرار")
+
+    def fn(doc):
+        _two_items(relation_view(store)[0], a, b)
+        doc.setdefault("decisions", [])
+        rows = _items(doc, "decisions", "relations.json")
+        row = next((d for d in rows if d.get("id") == _pair(a, b)), None)
+        before = _copy(row)
+        if row is None:
+            rows.append(row := {"id": _pair(a, b)})
+        if row.get("state") == state:
+            return []
+        row.update(state=state, at=_now())
+        return [(row["id"], before, _copy(row))]
+    store.change("relations.json", "suggest_" + state, fn)
+
+
+# ======================================================================
+# الدمج: كل اللي في التانية بيتنقل للأولى، والتانية بتروح الأرشيف كاملة زي ما هي
+# ======================================================================
+def _merge_task(doc, keep, drop, by):
+    if keep.get("status") == "done" != drop.get("status"):
+        raise HubError(f"{keep['id']} خالصة و{drop['id']} لسه مفتوحة. خلّي المفتوحة هي اللي تفضل", 409)
+    for key in TASK_ITEMS:
+        if len(task_items(keep, key, live=False)) != len(keep.get(key) or []) or len(task_items(drop, key, live=False)) != len(drop.get(key) or []):
+            raise HubError(f"خانة {key} مكتوبة في الملف بشكل غير متوقع. صلّحها الأول", 500)
+        rows, seen = task_items(keep, key, live=False), {_same(x) for x in task_items(keep, key)}
+        for x in task_items(drop, key):
+            if not _same(x) or _same(x) not in seen:         # الفاضي «واحد كمان» في العدّ، فبيتعدّ
+                rows.append({**_copy(x), "id": _next_id(rows, TASK_ITEMS[key], 1)})
+        if len(rows) > MAX_ITEMS:
+            raise HubError(f"المهمة الواحدة بتاخد {MAX_ITEMS} بند بالكتير")
+        if rows:
+            keep[key] = rows
+    names = {x.get("id"): x.get("name") for key in LISTS for x in user_list(doc, key)}
+    told = [f"اتدمجت هنا {drop['id']}: {drop.get('title')}", f"حالتها كانت: {TASK_STATE.get(task_state(drop), drop.get('status'))}"]
+    for key, label in {"priority": "الأولوية", "project": "المشروع", "section": "القسم", "type": "النوع", "due": "الميعاد", "due_time": "وقت الميعاد", "waiting_for": "مستنية",
+                       "target_count": "الهدف", "app": "التطبيق", "session_title": "المحادثة", "session_id": "Session ID", "remind": "التذكير", "idea_id": "من الفكرة"}.items():
+        value = drop.get(key)
+        if value and not keep.get(key) and key not in ("session_title", "session_id", "remind", "due_time"):
+            keep[key] = _copy(value)
+        elif value and value != keep.get(key):
+            told.append(f"{label}: {PRIORITY.get(value) or names.get(value) or value}" if isinstance(value, str) else f"{label}: {json.dumps(value, ensure_ascii=False)}")
+    proof = str(drop.get("evidence") or "")
+    notes = ["\n".join(told), *(f"دليل {drop['id']}:\n{proof[n:n + 3900]}" for n in range(0, len(proof), 3900))]
+    rows = task_items(keep, "notes", live=False)
+    for text in notes:
+        rows.append({"id": _next_id(rows, "N", 1), "text": text, "at": _now(), **({"by": by} if by else {})})
+    keep["notes"] = rows
+
+
+def _merge_idea(doc, keep, drop, by):
+    text = "\n\n".join(x for x in (keep.get("note"), f"اتدمجت هنا {drop['id']}: {drop.get('title')}", drop.get("note")) if x)
+    keep["note"] = _text(text, "تفاصيل الفكرتين مع بعض", 4000)
+    if drop.get("section"):
+        keep.setdefault("section", drop["section"])
+
+
+def merge(store, body):
+    """مهمتين أو فكرتين. الاتنين بيتحفظوا في كتابة واحدة، فمفيش حالة نص دمج."""
+    keep_id, drop_id = body.get("keep"), body.get("drop")
+    prefix = str(keep_id).split("-")[0]
+    if prefix not in ("T", "I") or prefix != str(drop_id).split("-")[0]:
+        raise HubError("الدمج بين مهمتين أو فكرتين بس. غير كده اربطهم")
+    name, key, _ = KINDS[prefix]
+
+    def fn(doc):
+        rows = _items(doc, key, name)
+        keep, drop = _pick(rows, {"id": keep_id, "rev": body.get("keep_rev")}), _pick(rows, {"id": drop_id, "rev": body.get("drop_rev")})
+        if keep is drop:
+            raise HubError("ماينفعش تدمج البند في نفسه")
+        for x in (keep, drop):
+            if x.get("archived_at") or x.get("task_id"):
+                raise HubError(f"{x['id']} " + ("في الأرشيف" if x.get("archived_at") else f"بقت المهمة {x['task_id']}"), 409)
+        before = _copy(keep), _copy(drop)
+        (_merge_task if prefix == "T" else _merge_idea)(doc, keep, drop, store.by)
+        drop.update(archived_at=_now(), merged_into=keep_id)
+        if prefix == "T":
+            doc["updated_at"] = keep["updated_at"] = drop["updated_at"] = _now()
+        return [(keep_id, before[0], _copy(keep)), (drop_id, before[1], _copy(drop))]
+    store.change(name, "merge", fn)
+    if prefix == "T":
+        _sync_counts(store)
+
+
 ACTIONS = {
+    "relation/add": relation_add, "relation/unlink": relation_unlink, "suggest/decide": suggest_decide, "merge": merge,
     "task/add": task_add, "task/update": task_update, "inbox/merge": inbox_merge,
     "list/add": list_add,
     "list/rename": _list_change("rename", lambda items, x, b: x.update(name=_list_name(items, b, x))),
@@ -1361,6 +1618,15 @@ def path_tree(store, body):
     return {"items": [{"name": name, "dir": not is_file} for is_file, _, name in rows[:TREE_LIMIT]], "more": max(0, len(rows) - TREE_LIMIT)}
 
 
+def _linked(store, i):
+    """علاقات بند للبطاقة والتصدير. ملف تاني تالف مايمنعش نسخ المهمة، والخطأ نفسه ظاهر فوق في الصفحة."""
+    try:
+        items, relations, _ = relation_view(store)
+    except HubError:
+        return []
+    return relations_of(i, relations, items) if i in items else []
+
+
 def task_markdown(store, task, doc):
     """المهمة كلها كنص واحد، ينفع يتلزق عند أي وكيل."""
     names = {p["id"]: p["name"] for p in project_list(store._read("paths.json")[0], [task])}
@@ -1374,6 +1640,8 @@ def task_markdown(store, task, doc):
     for key, label in {"steps": "الفروع", "entries": "البنود", "links": "الروابط", "notes": "الملاحظات"}.items():
         if items := task_items(task, key):
             out += ["", f"## {label}", *map(line[key], items)]
+    if linked := _linked(store, task.get("id")):
+        out += ["", "## العلاقات", *("- " + _relation_line(*x[:2]) for x in linked)]
     return "\n".join(out + (["", "## الدليل", str(task["evidence"])] if task.get("evidence") else [])) + "\n"
 
 
@@ -1420,7 +1688,7 @@ def _task_diff(before, after, names):
     field("الأولوية", *(PRIORITY.get(t.get("priority"), t.get("priority")) for t in (before or after, after)))
     for key, label in {"project": "المشروع", "section": "القسم", "type": "النوع"}.items():
         field(label, *(names.get(t.get(key), t.get(key)) for t in (before, after)))
-    for key, label in {"app": "التطبيق", "session_title": "المحادثة", "target_count": "الهدف", "due": "الميعاد", "due_time": "وقت الميعاد", "waiting_for": "مستنية", "idea_id": "من الفكرة"}.items():
+    for key, label in {"app": "التطبيق", "session_title": "المحادثة", "target_count": "الهدف", "due": "الميعاد", "due_time": "وقت الميعاد", "waiting_for": "مستنية", "idea_id": "من الفكرة", "merged_into": "اتدمجت في"}.items():
         field(label, before.get(key), after.get(key))
     if before.get("remind") != after.get("remind"):
         rem = after.get("remind")
@@ -1459,6 +1727,11 @@ def task_history(store, body):
                 try:
                     x = json.loads(line)
                     before, after = x.get("before") or {}, x.get("after") or {}
+                    if x["file"] == "relations.json" and str(x["action"]).startswith("relation_") and task["id"] in (after.get("from"), after.get("to")):
+                        other = after["from"] if after["to"] == task["id"] else after["to"]
+                        gone = "العلاقة اتشالت: " if after.get("removed_at") else "علاقة جديدة: "
+                        rows.append({"at": str(x.get("at") or ""), "by": x.get("by"), "new": False, "changes": [f"{gone}{RELATIONS[after['kind']][after['to'] == task['id']]} {other}"]})
+                        continue
                     if x["file"] != "tasks.json" or x["id"] != task["id"] or not after:
                         continue
                     changes = _task_diff(before, after, names)
@@ -1493,6 +1766,7 @@ def task_context(store, body):
     project = next((p for p in project_list(paths, [task]) if p["id"] == task.get("project")), None)
     folders = [str(p["path"]) for p in _projects(paths) if project and p["id"] in project["places"] and p.get("path") and not p.get("archived_at")]
     steps, links, notes = (task_items(task, k) for k in ("steps", "links", "notes"))
+    linked = _linked(store, task["id"])
     rows = [("الحالة", TASK_STATE.get(task_state(task))), ("في الأرشيف من", task.get("archived_at")), ("الأولوية", PRIORITY.get(task.get("priority"))),
             ("المشروع", project and project["name"]), ("مجلد المشروع", " ، ".join(folders)), ("التطبيق", task_app(task, inbox_app(store))),
             ("المحادثة", task.get("session_title")), ("Session ID", task.get("session_id")), ("الميعاد", task.get("due")), ("مستنية", task.get("waiting_for"))]
@@ -1511,6 +1785,7 @@ def task_context(store, body):
         return f"- {x.get('id')} {_clip(x.get('text'), 300)}{' (شغال دلوقتي)' if doing else ''}"
     part("فروع خلصت", [x for x in steps if x.get("done_at")], step)
     part("فروع فاضلة", [x for x in steps if not x.get("done_at")], step)
+    part("العلاقات", linked, lambda x: "- " + _clip(_relation_line(*x[:2]), 260))
     part("الروابط والمسارات", links, lambda x: f"- {x['label'] + ': ' if x.get('label') else ''}{x.get('url')}")
     part("آخر ملاحظة", notes[-1:], lambda x: f"{x.get('at') or ''}{' · ' + x['by'] if x.get('by') else ''}\n{_clip(x.get('text'), 700)}".strip())
     proof = str(task.get("evidence") or "").strip()
@@ -1519,7 +1794,7 @@ def task_context(store, body):
     return {"text": redact("\n".join(out)) + "\n"}
 
 
-QUERIES = {"open": path_open, "tree": path_tree, "export": task_export, "history": task_history, "context": task_context}
+QUERIES = {"open": path_open, "tree": path_tree, "export": task_export, "history": task_history, "context": task_context, "suggest": suggestions}
 
 
 # ======================================================================
@@ -1578,6 +1853,7 @@ def build_state(store):
         _, recipes = load("recipes.json", "recipes")
         _, ideas = load("ideas.json", "ideas")
         _, prompts = load("prompts.json", "prompts")
+        links_doc, _ = load("relations.json", "relations")
         paths, _ = load("paths.json")
         refs, _ = load("references.json")
         try:
@@ -1596,6 +1872,8 @@ def build_state(store):
         it["rev"] = _rev(it)
         if isinstance(it.get("path"), str):
             it["exists"], it["dir"] = os.path.exists(it["path"]), os.path.isdir(it["path"])
+    items = relation_items({"tasks": tasks, "ideas": ideas, "notes": notes, "recipes": recipes, "prompts": prompts})
+    relations = live_relations(links_doc if links_doc else EMPTY["relations.json"], items)
     from_inbox = inbox_app(store)
     seqs = project_seqs(tasks)
     state = {
@@ -1610,6 +1888,8 @@ def build_state(store):
         "recipes": [{**r, "rev": _rev(r)} for r in recipes],
         "prompts": [{**p, "rev": _rev(p)} for p in prompts],
         "ideas": [{**x, "rev": _rev(x), "state": idea_state(x)} for x in ideas],
+        "relations": relations, "blocked": blockers(relations, items), "relation_words": {**RELATIONS, **MERGED},
+        "decided": _rev((links_doc or {}).get("decisions") or []),          # عشان الصفحة تعرف إن فيه اقتراح اترفض أو اتأجل
         "paths": paths, "references": refs.get("references") or [], "verdict_labels": refs.get("verdict_labels") or {},
         "report": build_report(tasks, notes, inbox), "memory_markdown": memory_markdown(notes),
     }

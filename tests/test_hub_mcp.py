@@ -129,7 +129,7 @@ class Protocol(McpBase):
         self.assertEqual(c.hello["result"]["capabilities"], {"tools": {}})
         self.assertEqual(c.rpc("ping")["result"], {})
         tools = c.rpc("tools/list")["result"]["tools"]
-        self.assertEqual([t["name"] for t in tools], ["list_tasks", "add_task", "update_task", "next_task", "propose_idea", "list_memory", "propose_memory",
+        self.assertEqual([t["name"] for t in tools], ["list_tasks", "add_task", "update_task", "next_task", "link_items", "propose_idea", "list_memory", "propose_memory",
                                                       "add_recipe", "get_review_report", "list_paths"])
         for t in tools:
             self.assertFalse(t["inputSchema"]["additionalProperties"])
@@ -145,7 +145,7 @@ class Protocol(McpBase):
         found = c.rpc("server/discover", {"_meta": META})["result"]
         self.assertEqual((found["resultType"], found["supportedVersions"][0]), ("complete", "2026-07-28"))
         listed = c.rpc("tools/list", {"_meta": META})["result"]
-        self.assertEqual((len(listed["tools"]), listed["cacheScope"], listed["resultType"]), (10, "public", "complete"))
+        self.assertEqual((len(listed["tools"]), listed["cacheScope"], listed["resultType"]), (11, "public", "complete"))
         r = c.rpc("tools/call", {"name": "propose_memory", "arguments": {"category": "lessons", "text": "درس"}, "_meta": META})["result"]
         self.assertFalse(r["isError"])
         self.assertEqual(self.get_json("memory_notes.json")["notes"][0]["proposed_by"], "NewAgent")

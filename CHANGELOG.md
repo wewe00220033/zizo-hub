@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.12.0 - 2026-12-27
+
+- **Relations.** Link tasks, ideas, decisions, recipes and prompts: "blocked by", "came from", "solved by" or "related to". Both sides show the link in their details, and a click opens the other item. Archiving one side never breaks the other. A task made from an idea is linked to it without any work from you. Circles of "blocked by" are refused.
+- **Map.** A new screen draws those links and nothing else, right to left, without any outside library. It works with the mouse and the keyboard.
+- **Local suggestions.** Possible duplicates and related items, found by comparing words on your computer. Link, merge, leave for later, or dismiss for good. A merge loses nothing: the other item is archived whole and can be brought back.
+- **Small window.** Today's tasks and quick add in a small window above other programs. It remembers its place while the app is open.
+- **For agents.** `next_task` skips a task blocked by unfinished work and says why. The new `link_items` links two items, and can undo only links an agent made. The copied task card lists the task's relations, masked like the rest.
+- Narrow windows: the top bar shows the full name of the open screen.
+- `.gitignore` now also covers `prompts.json`, `relations.json`, `telegram_state.json` and `exports/`.
+- Existing data needs no change. Links live in `relations.json`, which is created with the first one.
+
 ## 1.11.1 - 2026-12-26
 
 - The window opens maximized.

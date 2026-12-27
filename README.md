@@ -21,9 +21,13 @@ The interface is in Arabic (Egyptian). An English interface is wanted: see [CONT
 - **Sections and types:** make your own lists and filter by them. Each task can also hold several links and dated notes.
 - **Quick add:** `Ctrl+K` adds a task or an idea, or closes a task, from anywhere in the app.
 - **Ideas:** a place for thoughts that are not tasks yet. One click turns an idea into a task.
+- **Relations:** link tasks, ideas, decisions, recipes and prompts: "blocked by", "came from", "solved by" or "related to". Both sides show the link, and a click opens the other item. Archiving one side never breaks the other.
+- **Map:** a picture of those links and nothing else. Drag it, zoom it, or walk through it with the arrow keys, and open any card.
+- **Suggestions:** possible duplicates and related items, found by comparing words on your own computer. Link them, merge them, leave them for later, or dismiss them for good. A merge moves branches, notes, links and evidence to the item you keep, and archives the other one whole.
+- **Small window:** today's tasks and quick add in a small window that stays above other programs. One button switches back.
 - **Due dates:** optional. "Today" shows what is due today or late.
 - **Date and time:** when a task and each branch started and ended, how long it took, and which agent added it.
-- **Task context:** one click copies a short card (state, project, chat, branches, links, last note) to paste into any agent. Anything that looks like a key or a password is masked.
+- **Task context:** one click copies a short card (state, project, chat, branches, relations, links, last note) to paste into any agent. Anything that looks like a key or a password is masked.
 - **History:** open a task's details to see what changed, when, and who did it.
 - **Live updates:** when an agent adds or changes something, it appears within seconds and lights up briefly.
 - **Memory and decisions:** facts and rules you want agents to follow. Everything an agent proposes waits for your approval, and only approved notes are given to agents by default.
@@ -31,7 +35,18 @@ The interface is in Arabic (Egyptian). An English interface is wanted: see [CONT
 - **Prompts:** text you send often, grouped by provider and port, copied exactly with one click.
 - **Folders:** open a project folder in Explorer or browse its tree. Files are only highlighted, never run.
 - **Review report:** what is open too long, what was missed, what is waiting for you.
-- **MCP connector:** ten tools for agents. It works even when the app window is closed.
+- **MCP connector:** eleven tools for agents. It works even when the app window is closed.
+
+## Screenshots
+
+All of them use the made-up data in [examples](examples).
+
+| | |
+|---|---|
+| **Map of real links** ![Map](docs/map.png) | **Relations in a task's details** ![Relations](docs/relations.png) |
+| **Suggestions, compared locally** ![Suggestions](docs/suggestions.png) | **History of a task** ![History](docs/history.png) |
+| **Copy a task's context** (the clipboard button) ![Task context button](docs/context.png) | **Prompts** ![Prompts](docs/prompts.png) |
+| **Ideas** ![Ideas](docs/ideas.png) | **Small window, always on top** <br> <img src="docs/mini.png" alt="Small window" width="300"> |
 
 Out of the box there is no AI, no account, no cloud and no telemetry: the app listens on `127.0.0.1` only and makes no outside connections. Two optional parts are off until you turn them on (see [Telegram and the assistant](#telegram-and-the-assistant-optional)).
 
@@ -83,7 +98,8 @@ Running from source? Use `python` as the command and the path of `app\hub_mcp.py
 | Tool | What it does |
 |---|---|
 | `list_tasks`, `add_task`, `update_task` | Read, add and update tasks, with their branches, notes, links and collected items. A second open task with the same title is refused |
-| `next_task` | The open task to work on now: highest priority, then oldest. Skips what is postponed, in progress or waiting for something |
+| `next_task` | The open task to work on now: highest priority, then oldest. Skips what is postponed, in progress, waiting for something, or blocked by a task that is not finished, and says why |
+| `link_items` | Link two items, or undo a link an agent made. Links you made are yours to undo |
 | `propose_idea` | Suggest an idea. Only you can turn it into a task |
 | `list_memory` | Approved notes, unless the agent asks for others, which are marked as not approved |
 | `propose_memory` | Suggest a note. It is always saved as pending |
@@ -105,6 +121,7 @@ Plain JSON files in a folder of their own, by default `ZizoHub` in your user fol
 | File | Content |
 |---|---|
 | `tasks.json`, `ideas.json`, `memory_notes.json`, `recipes.json`, `prompts.json`, `paths.json` | What you see in the app |
+| `relations.json` | Links between items, and the suggestions you dismissed or left for later. Created with the first one |
 | `references.json` | Optional reading list, edited by hand |
 | `changes.ndjson` | Every change, before and after, and which agent made it. Only ever added to |
 | `exports/` | Tasks you exported to a file |
@@ -156,6 +173,7 @@ powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 | File | Role |
 |---|---|
 | `app/hub.py` | Data, saving, local server. Python standard library only |
+| `app/suggest.py` | Word comparison behind the suggestions. Reads and writes nothing |
 | `app/index.html` | The whole interface, no framework |
 | `app/hub_mcp.py` | The MCP connector |
 | `app/desktop.py` | The window: [pywebview](https://pywebview.flowrl.com) on Microsoft WebView2 |
@@ -168,7 +186,7 @@ The connector cannot approve notes. But an agent that can edit any file on your 
 
 ## Roadmap
 
-Ideas, relations between items, and a mind map come next. See [ROADMAP.md](ROADMAP.md).
+An English interface comes next. See [ROADMAP.md](ROADMAP.md).
 
 ## License
 

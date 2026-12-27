@@ -32,6 +32,7 @@ INSTRUCTIONS = (
     "وأول ما تبدأ خلّي status=in_progress (بيسجّل ساعة البداية). مع كل فرع: start_steps للي هتبدأه وdone_steps للي خلص، وينفع الاتنين في نداء واحد. "
     "وحدّث الحالة أول ما تخلص أو تتأجل. الأسئلة السريعة لا تُسجَّل. "
     "لو المالك سأل «أعمل إيه دلوقتي؟» استخدم next_task. والحاجة اللي لسه مش مهمة اقترحها بـ propose_idea، والمالك وحده يحوّلها لمهمة. "
+    "لو مهمة مش هينفع تبدأ غير لما مهمة تانية تخلص، أو جت من فكرة، أو اتحلت بوصفة: سجّل ده بـ link_items. "
     "لو المالك طلب تسجيل مهمة وكلامه عام، لخّص فهمك وفروعها واستنى موافقته قبل التسجيل. "
     "المشروع والتطبيق ورقم المحادثة بيتسجلوا لوحدهم. ابعت project بس لو المهمة لمشروع غير الفولدر المفتوح. "
     "المهمة الخالصة نوعان: «متجرّبة» و«ما اتجرّبتش». عند القفل اكتب ما تم في evidence، ولا ترسل tested=true إلا لو جرّبتها فعلاً.")
@@ -115,8 +116,23 @@ def _known(store, doc):
     return {p["id"]: p["name"] for p in hub.project_list(store._read("paths.json")[0], tasks)}, hub.inbox_app(store)
 
 
-def _task(t, doc, known, full=True):
+def _links(store):
+    """العلاقات للعرض بس. ملف علاقات تالف مايمنعش قراية المهام، لكن next_task بيقف عنده."""
+    try:
+        return hub.relation_view(store)
+    except hub.HubError:
+        return {}, [], {}
+
+
+def _relations(i, view):
+    items, relations, _ = view
+    return [{"relation": r["kind"], "direction": "to" if r["from"] == i else "from", "means": label, "id": x["id"], "title": x["title"], **({"status": x["label"]} if x["label"] else {})}
+            for label, x, r in hub.relations_of(i, relations, items)]
+
+
+def _task(t, doc, known, full=True, view=None):
     projects, inbox = known
+    view = view or ({}, [], {})
     state, progress = hub.task_state(t), hub.task_progress(t)
     items = {k: hub.task_items(t, k) for k in hub.TASK_ITEMS}
     out = {"id": t.get("id"), "title": t.get("title"), "status": hub.DOING if state == "doing" else t.get("status"),
@@ -127,6 +143,7 @@ def _task(t, doc, known, full=True):
            "steps": [{"id": x.get("id"), "text": x.get("text"), "done": bool(x.get("done_at")), **({"in_progress": True} if x.get("started_at") and not x.get("done_at") else {})} for x in items["steps"]] if full or t.get("status") != "done" else None,
            "created": hub._created(t), "created_by": t.get("created_by"), "started_at": t.get("started_at"), "done_at": t.get("done_at"), "progress": progress,
            "links": [{k: x[k] for k in ("url", "label") if x.get(k)} for x in items["links"]],
+           "blocked_by": view[2].get(t.get("id")), "relations": _relations(t.get("id"), view) if full else None,
            "notes": [{k: x[k] for k in ("text", "at", "by") if x.get(k)} for x in items["notes"]] if full else len(items["notes"])}
     if full:
         out["entries"] = [x.get("text") or "" for x in items["entries"]]
@@ -148,21 +165,37 @@ def list_tasks(store, by, status=None, query=None, section=None, project=None, a
     if id and not tasks:
         raise hub.HubError(f"مفيش مهمة رقمها {id}", 404)
     names = {} if id else {**({"projects": list(projects.values())} if projects else {}), **{k: v for k in hub.LISTS if (v := list(_names(doc, k).values()))}}
-    return {"tasks": [_task(t, doc, (projects, inbox), full=bool(id)) for t in tasks], **names}
+    view = _links(store) if tasks else None
+    return {"tasks": [_task(t, doc, (projects, inbox), full=bool(id), view=view) for t in tasks], **names}
 
 
 def next_task(store, by, project=None):
     doc = store._read("tasks.json")[0]
     every, known = hub._items(doc, "tasks", "tasks.json"), _known(store, doc)
     want = hub.find_project(store._read("paths.json")[0], every, project) if project else None
-    ready, doing, waiting = hub.next_tasks([t for t in every if not project or t.get("project") == want])
-    out = {"task": _task(ready[0], doc, known) if ready else None, "ready": len(ready)}
+    view = items, _, blocked = hub.relation_view(store)
+    ready, doing, waiting = hub.next_tasks([t for t in every if not project or t.get("project") == want], blocked)
+    out = {"task": _task(ready[0], doc, known, view=view) if ready else None, "ready": len(ready)}
     if doing:
         out["in_progress"] = [t.get("id") for t in doing]
     if waiting:
-        out["waiting"] = [{"id": t.get("id"), "waiting_for": t["waiting_for"]} for t in waiting]
+        out["waiting"] = [{"id": t.get("id"), **({"waiting_for": t["waiting_for"]} if t.get("waiting_for") else {}),
+                           **({"blocked_by": [{"id": i, "title": items[i]["title"], "status": items[i]["label"]} for i in blocked[t["id"]]],
+                               "why": f"واقفة على {'، '.join(blocked[t['id']])} لسه ما خلصتش"} if t.get("id") in blocked else {})} for t in waiting]
     out["next"] = "قبل ما تبدأ: update_task بـ status=in_progress. اللي في in_progress حد شغال عليها، فماتبدأهاش من غير ما المالك يطلب" if ready else "مفيش مهمة مفتوحة تتبدأ دلوقتي. ماتبدأش مؤجلة أو مستنية من غير ما المالك يطلب"
     return out
+
+
+def link_items(store, by, id, relation, to, remove=False):
+    if remove:
+        row = next((r for r in hub.relation_view(store)[1] if r.get("id") and r["kind"] == relation and (r["from"], r["to"]) in ((id, to), (to, id) if relation == "related" else (id, to))), None)
+        if row is None:
+            raise hub.HubError(f"مفيش علاقة {relation} من {id} لـ {to}", 404)
+        hub.relation_unlink(store, {"id": row["id"]})
+        return {"removed": {"id": id, "relation": relation, "to": to}}
+    hub.relation_add(store, {"from": id, "to": to, "kind": relation})
+    items, relations, _ = hub.relation_view(store)
+    return {"linked": hub._relation_line(f"{id} {hub.RELATIONS[relation][0]}", items[to]), "relations": _relations(id, (items, relations, {}))}
 
 
 def propose_idea(store, by, title, note=None):
@@ -323,8 +356,11 @@ TOOLS = {
                      "done_steps": _many("أرقام الفروع اللي خلصت، مثل B-1", {"type": "string"}, 60), "reopen_steps": _many("أرقام فروع ترجع مفتوحة", {"type": "string"}, 60),
                      "archived": {"type": "boolean", "description": "true يخفي مهمة مكررة أو اتسجلت بالغلط، ولازم معاها note بالسبب. false يرجّعها. مفيش حذف"},
                      "title": _s("النص الجديد"), "evidence": _s("الدليل: عملت إيه وجرّبته إزاي. يُضاف تحت الدليل القديم"), **_EXTRA}, ("id",), False),
-    "next_task": (next_task, "المهمة اللي عليها الدور: مفتوحة، والأعلى أولوية، وبعدها الأقدم. بتتخطى المؤجلة والمقفولة والشغالة واللي مستنية حاجة. قراية بس، ومابتبدأهاش.",
+    "next_task": (next_task, "المهمة اللي عليها الدور: مفتوحة، والأعلى أولوية، وبعدها الأقدم. بتتخطى المؤجلة والمقفولة والشغالة، واللي مستنية حاجة أو واقفة على مهمة لسه ما خلصتش، وبتقول ليه في waiting. قراية بس، ومابتبدأهاش.",
                   {"project": _s("مشروع واحد: اسمه أو مجلده. من غيره بتدوّر في كل المشاريع")}, (), True),
+    "link_items": (link_items, "يربط بندين (مهمة T، فكرة I، قرار M، وصفة R، برومبت PR)، والعلاقة بتظهر من الناحيتين. اربط بس لما تكون متأكد من العلاقة.",
+                   {"id": _s("البند الأول، مثل T-17"), "relation": _s("من ناحية البند الأول: blocked_by=واقف لحد ما التاني يخلص (بين مهمتين، أو مهمة وقرار)، came_from=جه من التاني، solved_by=اتحل بالتاني، related=مرتبط بيه", hub.RELATIONS),
+                    "to": _s("البند التاني، مثل T-12 أو M-004"), "remove": {"type": "boolean", "description": "true يفك علاقة وكيل عملها بالغلط. علاقة المالك يفكها المالك"}}, ("id", "relation", "to"), False),
     "propose_idea": (propose_idea, "يسجّل فكرة لسه مابقتش مهمة. المالك وحده يحوّلها لمهمة من التطبيق.",
                      {"title": _s("الفكرة في جملة"), "note": _s("تفاصيل أو سبب")}, ("title",), False),
     "list_memory": (list_memory, "يعيد قواعد المالك وقراراته المعتمدة. المعلّق والمؤرشف يظهران فقط لو طلبتهما في status، وهما غير معتمدين.",

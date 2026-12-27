@@ -20,6 +20,7 @@ import hub
 
 TITLE = "Zizo Hub"
 APP_MODEL_ID = "ZizoHub.Desktop"         # نفس القيمة في packaging/install.ps1، وإلا انفصلت النافذة عن أيقونتها في شريط المهام
+BIG_MIN, MINI, MINI_MIN = (420, 560), (380, 560), (300, 340)      # العرض والطول
 WEBVIEW2 = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
 _user32 = ctypes.WinDLL("user32")
@@ -89,11 +90,42 @@ def show(url):
         def on():
             window.native.webview.CoreWebView2.Settings.AreDefaultContextMenusEnabled = True
         window.native.Invoke(Action(on))
+    was = {}
+
+    def mini_window(on):
+        """نفس النافذة: يا صغيرة وفوق البرامج، يا كبيرة زي ما كانت. كل وضع بيفتكر مكانه ومقاسه طول ما البرنامج مفتوح."""
+        from System import Action
+        from System.Drawing import Rectangle, Size
+        from System.Windows.Forms import FormWindowState, Screen
+        form = window.native
+
+        def go():
+            scale = form._scale
+            if on == form.TopMost:
+                return
+            if on:
+                was["state"] = form.WindowState
+                was["big"] = form.Bounds if form.WindowState == FormWindowState.Normal else form.RestoreBounds
+                area = Screen.FromControl(form).WorkingArea
+                form.WindowState = FormWindowState.Normal
+                form.MinimumSize = Size(int(MINI_MIN[0] * scale), int(MINI_MIN[1] * scale))
+                width, height = int(MINI[0] * scale), int(MINI[1] * scale)
+                form.Bounds = was.get("mini") or Rectangle(area.Right - width - 16, area.Bottom - height - 16, width, height)
+            else:
+                if form.WindowState == FormWindowState.Normal:
+                    was["mini"] = form.Bounds
+                form.WindowState = FormWindowState.Normal
+                form.Bounds = was["big"]
+                form.MinimumSize = Size(int(BIG_MIN[0] * scale), int(BIG_MIN[1] * scale))
+                form.WindowState = was["state"]
+            form.MaximizeBox = not on
+            form.TopMost = bool(on)
+        form.Invoke(Action(go))
     webview.settings["ALLOW_FILE_URLS"] = False
     # يفتح مالي الشاشة. width وheight هما المقاس اللي يرجعله لو المستخدم صغّره
-    window = webview.create_window(TITLE, url, width=1180, height=820, maximized=True, min_size=(420, 560), background_color="#0e1014", text_select=True, zoomable=True)
+    window = webview.create_window(TITLE, url, width=1180, height=820, maximized=True, min_size=BIG_MIN, background_color="#0e1014", text_select=True, zoomable=True)
     window.events.loaded += allow_right_click
-    window.expose(paint_bar)             # الصفحة تناديها عند الفتح، وعند التبديل بين الفاتح والغامق
+    window.expose(paint_bar, mini_window)        # الصفحة تنادي الأولى عند الفتح وعند التبديل بين الفاتح والغامق، والتانية من زرار «النافذة الصغيرة»
     webview.start(gui="edgechromium", private_mode=False, icon=os.path.join(hub.APP_DIR, "hub.ico"),
                   storage_path=os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "ZizoHub", "WebView2"))
 

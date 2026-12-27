@@ -12,6 +12,10 @@
 /memory_notes.json
 /recipes.json
 /ideas.json
+/prompts.json
+/relations.json
+/telegram_state.json
+/exports/
 /paths.json
 /references.json
 /resume_state.json
